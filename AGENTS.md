@@ -47,7 +47,7 @@ and Pango/Cairo text; no GTK toolkit.
   scripts and what replaces them, settled decisions and implementation notes.
 * `doc/plan.md` — goals, environment survey, decisions, architecture, data flow.
 * `doc/milestones.md` — roadmap M0–M10, deliverables and acceptance checks. **Current state:
-  M0–M10 done; v0.1.3 released.**
+  M0–M11 done; v0.1.4 released.**
 * `doc/protocols.md` — verified swaybar 1.12 i3bar protocol facts (header, streaming arrays,
   blocks, `min_width`/`align`, click events), sway IPC notes, native popup widget notes.
 * `doc/zig-0.17.md` — verified Zig 0.17 patterns, traps, build conventions, references
@@ -78,7 +78,7 @@ src/widgets/        native widget modules
 src/centered/       unique top-center layer-shell bar item (`.centered = true`)
 build.zig(+.zon)    build; `zig build test` runs unit tests
 flake.nix           package (zigStdenv + zig.hook, ReleaseSafe) and dev shell
-CHANGELOG.md        release notes (currently v0.1.3)
+CHANGELOG.md        release notes (currently v0.1.4)
 tools/zig_probe.zig hermetic Zig 0.17 API probe (`zig test tools/zig_probe.zig`)
 doc/                plan, milestones, protocols, handover, Zig 0.17 patterns
 ```
@@ -229,7 +229,7 @@ Full details and snippets: `doc/zig-0.17.md`. Highlights:
 
 ## Current status and next step
 
-**v0.1.3** is released (M0–M11 complete on main, live-tested): i3bar protocol loop, core blocks,
+**v0.1.4** is released (M0–M11 complete, live-tested): i3bar protocol loop, core blocks,
 keyboard layout over direct sway IPC, fixed-width/natural-width blocks, click geometry with
 `I3S_*` env, centered bar item, native layer-shell widgets (calendar, volume, disk, battery,
 Wi-Fi with auto-refresh/filter/password/xkbcommon), configurable widget styling/layouts,
@@ -240,7 +240,8 @@ v0.1.1 restricted hover highlighting to interactive widget items and set native 
 cursor shapes explicitly. v0.1.2 removes the hardcoded keyboard-layout language-name table:
 codes come from sway config `xkb_layout` directives fetched via `GET_CONFIG` (file fallback),
 with no display-name guesses. v0.1.3 makes external click commands single-instance per command
-string using an advisory `flock` lock held for the command's lifetime.
+string using an advisory `flock` lock held for the command's lifetime. v0.1.4 adds the
+removable-storage block and tree popup widget (`lsblk` + `udisksctl`).
 
 No active feature milestone. Keep v1 small: add new widgets/dependencies only after a real
 daily-use gap, and update `doc/plan.md` + `doc/milestones.md` first. Release checkpoints run

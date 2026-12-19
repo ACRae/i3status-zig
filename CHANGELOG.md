@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.4 — 2026-12-19
 
 - Add removable-storage block/widget (`.kind = .removable` / `.widget = .removable`):
   detects USB/SD/MMC devices via `lsblk`, hides the bar block when none are attached, shows
