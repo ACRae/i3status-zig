@@ -299,6 +299,15 @@ pub fn effectiveCritical(cfg: *const BlockConfig) ?f64 {
 }
 
 pub fn parseZon(gpa: std.mem.Allocator, arena: std.mem.Allocator, source: [:0]const u8) !Config {
+    return parseZonInternal(gpa, arena, source, null);
+}
+
+/// Parse a ZON config and report syntax diagnostics against `path` on stderr.
+pub fn parseZonAt(gpa: std.mem.Allocator, arena: std.mem.Allocator, source: [:0]const u8, path: []const u8) !Config {
+    return parseZonInternal(gpa, arena, source, path);
+}
+
+fn parseZonInternal(gpa: std.mem.Allocator, arena: std.mem.Allocator, source: [:0]const u8, path: ?[]const u8) !Config {
     var diagnostics: std.zon.parse.Diagnostics = undefined;
     const cfg = std.zon.parse.fromSlice(Config, .{
         .gpa = gpa,
@@ -308,13 +317,19 @@ pub fn parseZon(gpa: std.mem.Allocator, arena: std.mem.Allocator, source: [:0]co
         .ignore_unknown_fields = true,
     }) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        error.ParseZon => return error.InvalidConfig,
+        error.ParseZon => {
+            if (path) |p| std.debug.print("{f}\n", .{diagnostics.fmt(p)});
+            return error.InvalidConfig;
+        },
     };
     var centered_count: usize = 0;
     for (cfg.blocks) |block| {
         if (block.centered) centered_count += 1;
     }
-    if (centered_count > 1) return error.InvalidConfig;
+    if (centered_count > 1) {
+        if (path) |p| std.debug.print("{s}: error: more than one block has .centered = true (at most one allowed)\n", .{p});
+        return error.InvalidConfig;
+    }
     return cfg;
 }
 

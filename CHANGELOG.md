@@ -1,0 +1,42 @@
+# Changelog
+
+## v0.1.0 — 2026-12-19
+
+Initial release of i3status-zig: a minimal i3bar JSON protocol status generator for swaybar.
+
+### Blocks
+
+- `cpu`, `memory`, `net`, `sound`, `keyboard` layout, and `time` built-in defaults.
+- Optional `disk`, `battery` (sysfs + BlueZ/UPower auto-discovery), and configurable `weather`
+  (HTTP via `curl`, credentials/headers/locations, JSON `value_path`).
+- Unique centered bar item via `.centered = true` on at most one block, rendered by a native
+  top-anchored layer-shell surface.
+
+### Native Wayland widgets
+
+- Hard-edged layer-shell popups rendered with Pango/Cairo text matching the swaybar font.
+- **Calendar**: month grid, today highlight, month navigation, title reset to today, Monday or
+  Sunday week start, `--calendar` fallback.
+- **Volume**: vertical slim rail with drag control over `wpctl`.
+- **Disk**: all local real filesystems with usage bars, deduplicated.
+- **Battery**: all discovered devices with level/status.
+- **Wi-Fi**: auto-refreshing `nmcli` network list anchored under the net block, type-to-filter,
+  keyboard-layout-aware text input via xkbcommon, inline masked password prompt, saved/open/new
+  network connections, stays open showing the connection result.
+- Hover highlighting on all native popup widgets.
+
+### Configuration and interaction
+
+- ZON configuration at `$XDG_CONFIG_HOME/i3status-zig/config.zon` with defaults matching the
+  Catppuccin Mocha swaybar setup.
+- Fixed-width split blocks (`min_width` + `align`) or natural-width blocks.
+- Click actions: built-in widgets, keyboard layout switching, or external commands with
+  `I3S_*` click geometry environment variables.
+- Native click geometry and popup placement; popup palette/metrics derive from sway
+  `GET_BAR_CONFIG` with per-field config overrides.
+
+### Packaging and tooling
+
+- Nix flake package and dev shell (`zig build -Doptimize=ReleaseSafe` package build).
+- System dependencies: Pango/Cairo, GObject/GLib, libxkbcommon.
+- Hermetic unit tests (`zig build test --summary all`) and a Zig 0.17 API probe.

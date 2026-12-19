@@ -6,7 +6,8 @@ Instructions for anyone (human or AI) working in this repository.
 
 **i3status-zig** is a minimal i3bar JSON protocol status generator for **swaybar**, written in
 Zig. The core generator has no third-party Zig dependencies; native popup widgets link the
-system Pango/Cairo libraries for text rendering to match swaybar typography. It replaces the
+system Pango/Cairo libraries for text rendering to match swaybar typography and libxkbcommon
+for keyboard-layout-aware text input. It replaces the
 i3status-rust setup on this NixOS + sway machine and is built to fix the gaps i3status-rust
 never solved natively:
 
@@ -25,23 +26,25 @@ The North Star:
   system Pango/Cairo for text in the minimal native popups).
 * **Native where i3status-rust fell short**: fixed widths, click geometry, keyboard layout.
 * **Fast and light**: Zig core, no third-party Zig dependencies, no `jq`/`swaymsg` subprocesses
-  on the hot path where a direct `/proc`/sysfs/sway-IPC read works; Pango/Cairo are linked
-  only for native popup text rendering.
+  on the hot path where a direct `/proc`/sysfs/sway-IPC read works; Pango/Cairo and
+  xkbcommon are linked only for native widget text and keyboard input.
 * **Works out of the box on NixOS + sway**: same look as the current Catppuccin Mocha bar.
-* **Responsive native widgets**: calendar, volume, disk, battery and Wi-Fi popups highlight hovered controls/rows (bar blocks cannot receive hover from i3bar).
+* **Responsive native widgets**: calendar, volume, disk, battery and Wi-Fi popups highlight
+  hovered controls/rows (bar blocks cannot receive hover from i3bar).
 
 Non-goals for v1: an exact centre-of-bar clock (impossible from a status command — swaybar
 right-aligns the whole status line), general-purpose bar/tray features, tooltips/menus,
-non-Linux targets, X11/i3 support. Native Wayland popup widgets (calendar and volume
-controller) are implemented directly over layer-shell/wl_shm with no C dependencies.
+non-Linux targets, X11/i3 support. Native Wayland popup widgets (calendar, volume, disk,
+battery, Wi-Fi) are implemented directly over layer-shell/wl_shm with hard-edged Cairo shapes
+and Pango/Cairo text; no GTK toolkit.
 
 ## Read first
 
 * `doc/handover.md` — what the previous i3status-rust setup did, the five gap requests, current
   scripts and what replaces them, settled decisions and implementation notes.
 * `doc/plan.md` — goals, environment survey, decisions, architecture, data flow.
-* `doc/milestones.md` — roadmap M0–M5, deliverables and acceptance checks. **Current state:
-  M0–M4 done, M5 next.**
+* `doc/milestones.md` — roadmap M0–M10, deliverables and acceptance checks. **Current state:
+  M0–M10 done; v0.1.0 released.**
 * `doc/protocols.md` — verified swaybar 1.12 i3bar protocol facts (header, streaming arrays,
   blocks, `min_width`/`align`, click events), sway IPC notes, native popup widget notes.
 * `doc/zig-0.17.md` — verified Zig 0.17 patterns, traps, build conventions, references
@@ -51,12 +54,12 @@ controller) are implemented directly over layer-shell/wl_shm with no C dependenc
 
 ```
 src/main.zig        entry point: CLI, config load, signals, event loop, stdin click pump
-src/config.zig      ZON config parsing: defaults, theme/icons, popups/calendar/volume layout
+src/config.zig      ZON config parsing: defaults, theme/icons, widgets layouts, validation
 src/protocol.zig    i3bar header/array framing, block JSON, click-event parsing
 src/blocks.zig      cpu, memory, net, sound, keyboard layout, time, battery, disk, weather
 src/sway.zig        direct sway IPC client (SWAYSOCK): inputs, subscribe input, outputs/tree, commands
-src/actions.zig     click dispatch: I3S_* env commands, layout switch, popup requests
-src/popup/          popup host + shared UI/rendering infrastructure
+src/actions.zig     click dispatch: I3S_* env commands, layout switch, widget requests
+src/popup/          popup host + shared UI/rendering/input infrastructure
   manager.zig       generic layer-shell popup host (lifecycle, buffers, input, widget dispatch)
   ui.zig            shared Rect/Rgb/Palette/Cairo Canvas
   text.zig          Pango/Cairo text rendering matching swaybar font options
@@ -71,6 +74,7 @@ src/widgets/        native widget modules
 src/centered/       unique top-center layer-shell bar item (`.centered = true`)
 build.zig(+.zon)    build; `zig build test` runs unit tests
 flake.nix           package (zigStdenv + zig.hook, ReleaseSafe) and dev shell
+CHANGELOG.md        release notes (currently v0.1.0)
 tools/zig_probe.zig hermetic Zig 0.17 API probe (`zig test tools/zig_probe.zig`)
 doc/                plan, milestones, protocols, handover, Zig 0.17 patterns
 ```
@@ -167,23 +171,26 @@ Full details and snippets: `doc/zig-0.17.md`. Highlights:
   the right edge of the output, to the left of the tray). There is no per-block position; a
   truly centred clock is impossible from a status command — do not promise it.
 * The i3bar protocol has **no popup mechanism or center anchor**. i3status-zig renders its own
-  native layer-shell popups (calendar and volume widget) over a raw Wayland client with
-  wl_shm: hard-edged Cairo rectangles and runtime Pango/Cairo text with the bar's font
+  native layer-shell popups (calendar, volume, disk, battery, Wi-Fi) over a raw Wayland client
+  with wl_shm: hard-edged Cairo rectangles and runtime Pango/Cairo text with the bar's font
   options, no GTK/gsimplecal dependency. A block marked `.centered = true` (at most one,
   validated) is removed from the right-aligned status array and rendered by a persistent
   top-anchored layer-shell surface (no left/right anchor => compositor centres it). Popup
-  placement uses the click geometry + focused output from sway IPC.
+  placement uses the click geometry + focused output from sway IPC. Wi-Fi keyboard input uses
+  xkbcommon with the compositor's keymap and modifier state.
 * Keyboard layout: `swaymsg -t get_inputs` exposes `xkb_layout_names` (display names, e.g.
   `"Portuguese"`, `"English (US)"`) and `xkb_active_layout_index`/`xkb_active_layout_name`;
   the short codes (`pt`, `us`) come from the sway config `xkb_layout "pt,us"` line. Subscribe
   to sway `input` events for updates. Prefer direct sway IPC over spawning `swaymsg`/`jq`.
 * Current bar: bar height 25, `status_padding 0`, `status_edge_padding 8`,
   `separator_symbol ""`, `font pango:JetBrainsMono Nerd Font 10.5`, Catppuccin Mocha colors,
-  tray to the right of the status line. Existing blocks: cpu (click `foot -e btop`), memory,
-  net `wlp7s0` (click `wifi-menu`), sound (click `pavucontrol`), keyboard layout (click
-  `swaymsg input type:keyboard xkb_switch_layout next`), time (format `%a %d/%m %R`, 5 s,
-  click `calendar`). `sway-kb-label` is currently a persistent custom block, and
-  `i3status-rs-proxy` is the wrapper that records click geometry for `calendar`.
+  tray to the right of the status line. The live sway config runs `i3status-zig` directly as
+  `status_command` with natural-width blocks: cpu (click `foot -e btop`), memory, disk (click
+  `.widget = .disk`), battery (click `.widget = .battery`), net `wlp7s0` (click
+  `.widget = .wifi`), sound (left `.widget = .volume`, right `pavucontrol`), keyboard layout
+  (`.layout_next`), time (format `%a %d/%m %R`, 5 s, `.centered = true`, click
+  `.widget = .calendar`). Legacy helper scripts/configs (`i3status-rs-proxy`, `sway-kb-label`,
+  `calendar`, `wifi-menu`, i3status-rust/gsimplecal configs) remain on disk unreferenced.
 
 ## Working conventions
 
@@ -202,7 +209,7 @@ Full details and snippets: `doc/zig-0.17.md`. Highlights:
   doc in the same change. Write docs in the present tense (describe how things work now; no
   "now/previously" history). Keep README accurate for the current code.
 * Version: keep `build.zig.zon`, `flake.nix` (the `version` attr; nixpkgs has no ZON parser),
-  and `src/main.zig` `version` in sync.
+  and `src/main.zig` `version` in sync; update `CHANGELOG.md` for releases.
 * Commits: small, themed, imperative subject; each commit builds and passes tests; run
   `zig fmt --check` on touched files before committing; no commented-out code; no reformatting
   of untouched code.
@@ -213,16 +220,14 @@ Full details and snippets: `doc/zig-0.17.md`. Highlights:
 
 ## Current status and next step
 
-M0–M4 are implemented and live-tested in the running swaybar: protocol loop, keyboard layout
-over sway IPC (click switches PT/US live), core blocks with theme parity, fixed-width split
-icon/value slots, click geometry with `I3S_*` env, built-in actions (native layer-shell calendar popup on time click, native vertical volume
-widget on sound left-click, `pavucontrol` on sound right-click), runtime Pango/Cairo text
-matching the bar font, and `--calendar` fallback standalone popup. The live sway config runs `i3status-zig`
-directly; old helper scripts remain on disk but are unreferenced. Weather is a placeholder and
-battery/disk/weather are available via config (disk popup, battery auto-scan/worst summary +
-all-batteries popup with capacity_level fallback, Wi-Fi widget with auto-refresh/filter/password,
-config-driven HTTP weather with API/credentials/locations; no API configured in the default
-live user config, so weather remains commented placeholder example). Next is **M5 — polish,
-packaging and release**: `--log-level`, richer config validation diagnostics, final docs/README pass,
-`nix build .`, version sync/tag, and cleanup of old helper scripts/config references. See
-`doc/milestones.md` and `doc/plan.md` (D4–D15).
+**v0.1.0** is released (M0–M10 complete, live-tested): i3bar protocol loop, core blocks,
+keyboard layout over direct sway IPC, fixed-width/natural-width blocks, click geometry with
+`I3S_*` env, centered bar item, native layer-shell widgets (calendar, volume, disk, battery,
+Wi-Fi with auto-refresh/filter/password/xkbcommon), configurable widget styling/layouts,
+config-driven HTTP weather, hover feedback, Nix flake package, and release tag. The live sway
+config runs `i3status-zig` directly; legacy helper scripts remain on disk but are unreferenced.
+
+No active feature milestone. Keep v1 small: add new widgets/dependencies only after a real
+daily-use gap, and update `doc/plan.md` + `doc/milestones.md` first. Release checkpoints run
+`zig build`, `zig build test --summary all`, `zig fmt --check`, the probe test, and
+`nix build .` (release/tag only).

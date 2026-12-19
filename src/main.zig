@@ -10,7 +10,7 @@ const sway = @import("sway.zig");
 const popup = @import("popup/manager.zig");
 const centered_mod = @import("centered/centered.zig");
 
-pub const version = "0.0.1";
+pub const version = "0.1.0";
 
 var stop_requested: std.atomic.Value(bool) = .init(false);
 
@@ -94,7 +94,7 @@ fn loadConfig(
     };
     defer gpa.free(raw);
     const source = try config_arena.dupeSentinel(u8, raw, 0);
-    return config.parseZon(gpa, config_arena, source) catch |err| {
+    return config.parseZonAt(gpa, config_arena, source, p) catch |err| {
         std.debug.print("i3status-zig: invalid config {s}\n", .{p});
         return err;
     };
@@ -164,8 +164,12 @@ pub fn main(init: std.process.Init) !void {
     const env = init.environ_map;
 
     const cli = parseCli(args) catch |err| {
-        std.debug.print("i3status-zig: {t}\n{s}", .{ err, help_text });
-        return error.InvalidArguments;
+        switch (err) {
+            error.MissingConfigPath => std.debug.print("i3status-zig: --config requires a path\n", .{}),
+            error.UnknownArgument => std.debug.print("i3status-zig: unknown argument\n", .{}),
+        }
+        std.debug.print("{s}", .{help_text});
+        std.process.exit(1);
     };
     if (cli.show_help) {
         var buf: [256]u8 = undefined;
@@ -185,7 +189,8 @@ pub fn main(init: std.process.Init) !void {
     var config_arena_inst = std.heap.ArenaAllocator.init(gpa);
     defer config_arena_inst.deinit();
     const cfg = loadConfig(io, gpa, config_arena_inst.allocator(), env, cli.config_path) catch |err| {
-        return err;
+        if (err == error.OutOfMemory) return err;
+        std.process.exit(1);
     };
 
     if (cli.calendar) {

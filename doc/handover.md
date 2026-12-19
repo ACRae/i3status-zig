@@ -21,7 +21,8 @@ Already fixed without an i3status-rust gap (keep in mind for feature parity, not
 * Click actions: CPU → `foot -e btop`; sound → `pavucontrol`; net → `wifi-menu`; keyboard
   layout → `swaymsg input type:keyboard xkb_switch_layout next`; time → `calendar`.
 * `wifi-menu` slowness was fixed in the script (async `nmcli device wifi rescan`, polling,
-  "Scanning for networks…" label), not an i3status-rust limitation.
+  "Scanning for networks…" label); the native Wi-Fi widget supersedes it with the same
+  behavior plus filtering and inline password input.
 
 ## Current bar setup (snapshot 2026-12-19)
 
@@ -70,10 +71,10 @@ bar {
 
 | Script | What it does | In i3status-zig |
 |---|---|---|
-| `i3status-rs-proxy` (Python) | Wraps i3status-rs as `status_command`; forwards stdin click events and records left-click block centre (`x - relative_x + width/2`) to `$XDG_RUNTIME_DIR/calendar-geom`; stdout passes through to i3status-rs unchanged. | **Deleted** — click geometry is native; actions get env vars or built-in calendar handling. |
+| `i3status-rs-proxy` (Python) | Wraps i3status-rs as `status_command`; forwards stdin click events and records left-click block centre (`x - relative_x + width/2`) to `$XDG_RUNTIME_DIR/calendar-geom`; stdout passes through to i3status-rs unchanged. | Unused — click geometry is native; actions get env vars or built-in widget handling. The legacy script remains on disk unreferenced. |
 | `calendar` (bash) | Toggles `gsimplecal` (`pgrep -x gsimplecal`), waits for its window in `swaymsg -t get_tree`, reads `swaymsg -t get_outputs` focused output rect, centres on fresh (<2 s) `calendar-geom` (fallback right-aligned), clamps 4 px margins, `y = output.y + 25 + 4`, then `swaymsg [app_id="gsimplecal"] move absolute position x y`. | Replaced by the native layer-shell calendar popup (`--calendar` gives the right-aligned keybind fallback); `gsimplecal`/`calendar`/`calendar-geom` are unused. |
 | `sway-kb-label` (sh) | Reads `xkb_layout "pt,us"` from sway config (first line), gets active index via `swaymsg -t get_inputs | jq` (`xkb_active_layout_index` of first keyboard with `xkb_active_layout_name`), prints uppercase code, re-emits on `swaymsg -m -t subscribe '["input"]'`. | **Built-in block** using direct sway IPC (`SWAYSOCK`): no subprocess/jq, no persistent custom block. |
-| `wifi-menu` (sh) | fuzzel + nmcli menu for wifi; handles async rescan, `--rescan`, `--list`. | Reused unchanged as the `net` block's click command. |
+| `wifi-menu` (sh) | fuzzel + nmcli menu for wifi; handles async rescan, `--rescan`, `--list`. | Replaced by the native Wi-Fi widget (`.widget = .wifi`), including auto-refresh, filter and inline password input; the old script remains available as an external `.cmd` if explicitly configured. |
 | `power-menu`, `swaylock-blur`, `vivaldi` | Unrelated to the bar (sway keybinds / lock screen). | Unchanged. |
 
 `~/.config/gsimplecal/config`: `close_on_unfocus = 1`, `mainwindow_position = mouse`.
@@ -86,9 +87,9 @@ Yes, with two corrections:
 1. **#1 is genuinely native and is the only active unmet need.** swaybar's i3bar subset already
    has `min_width` and `align` (i3status-rust simply never exposed them). A Zig status
    generator writes the JSON directly, so it can set both per block.
-2. **#2/#3/#5 are native too, with #3 keeping gsimplecal.** Click geometry is sent by swaybar
-   (`i3bar_block_send_click`), keyboard layout comes from sway IPC + `xkb_layout`, and the
-   calendar is an external Wayland window that the status generator anchors via sway IPC.
+2. **#2/#3/#5 are native too.** Click geometry is sent by swaybar (`i3bar_block_send_click`),
+   keyboard layout comes from sway IPC + `xkb_layout`, and the calendar/volume/disk/battery/
+   Wi-Fi widgets are native layer-shell surfaces rendered by i3status-zig itself.
    **#4 cannot be fixed by any status command** because swaybar renders the status group
    right-aligned from the output's right edge and the i3bar protocol has no block positioning;
    it stays dropped unless swaybar itself is patched.
@@ -110,11 +111,13 @@ Yes, with two corrections:
    `GET_INPUTS`, `SUBSCRIBE ["input"]`, `GET_OUTPUTS`, `GET_TREE`, `RUN_COMMAND`; layout codes
    from `xkb_layout` with a small fallback mapping from `xkb_layout_names`; reconnect if sway
    restarts; hermetic tests with fake payloads.
-6. **Data sources without C deps**: cpu/memory from `/proc/stat` and `/proc/meminfo`; sound
-   via `wpctl`; net/SSID via `nmcli`, with timeouts and cached values; battery from
-   `/sys/class/power_supply`; disk via `df -P -B1` (coreutils). The weather block is a
-   placeholder for v1 (`lat`/`lon` parsed but unused). Battery and disk are disabled by
-   default until configured.
+6. **Data sources**: cpu/memory from `/proc/stat` and `/proc/meminfo`; sound via `wpctl`;
+   net/SSID via `nmcli`, with timeouts and cached values; battery from
+   `/sys/class/power_supply` plus BlueZ/UPower entries; disk via `df -P -B1` (coreutils);
+   weather via configured HTTP (`curl`) with URL template, headers, locations and JSON
+   `value_path`, rendering a placeholder when unconfigured. Battery, disk and weather are
+   disabled by default until configured; C interop is limited to Pango/Cairo (widget text)
+   and xkbcommon (Wi-Fi keyboard input).
 7. **Calendar multi-output anchoring**: use the focused output for the origin and document the
    single-output limitation for v1.
 8. **Refresh model**: single poll loop with per-block intervals and timeout = time to next

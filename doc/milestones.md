@@ -17,7 +17,7 @@ day-to-day loop.
 | M2 | Keyboard-layout block (sway IPC) | PT/US code follows `xkb_layout`/active layout without `sway-kb-label`; click switches layout | **done** |
 | M3 | Core blocks and theme parity | cpu, memory, net, sound, time with Catppuccin/Nerd Font look matching current bar | **done** |
 | M4 | Fixed widths, click geometry, calendar | No layout shift on mute/CPU 100%; `calendar` anchored from native click geometry; proxy removed | **done** (live bar verified; old helper scripts remain on disk, unreferenced) |
-| M5 | Polish, packaging, release | CLI/config/errors, live bar check, `nix build` clean, README/docs, tag | planned |
+| M5 | Polish, packaging, release | CLI/config/errors, live bar check, `nix build` clean, README/docs, tag | **done** (v0.1.0 tagged) |
 | M6 | Native popup widgets | Native layer-shell calendar replaces gsimplecal; sound left-click opens vertical slider volume widget, right-click pavucontrol; runtime Pango/Cairo text matching bar; hard edges | **done** (live tested) |
 | M7 | Centered bar item | `.centered = true` allowed on at most one block; rendered at exact horizontal output centre via top-anchored layer-shell surface; clicks/popups work | **done** (live tested) |
 | M8 | Configurable presentation | `.widgets` colors/background, calendar layout + week start, volume sink + geometry; bar colors/metrics read from sway bar config; thresholds centralized | **done** (live tested) |
@@ -79,10 +79,10 @@ Deliverables:
 * `src/config.zig`: ZON configuration file (format decided in D4) for blocks, theme colors,
   icons, intervals, click commands, fixed widths.
 * Blocks with parity for the current bar: cpu (20/60/90 thresholds, `foot -e btop` click),
-  memory, net (`wlp7s0`, icon + SSID, `wifi-menu` click), sound (volume/mute, `pavucontrol`
-  click), time (`%a %d/%m %R`), keyboard layout; plus battery (sysfs, disabled by default
-  until configured), disk (`df`, disabled by default until configured) and weather
-  (placeholder in v1; `lat`/`lon` parsed but unused; see D13/D14).
+  memory, net (`wlp7s0`, icon + SSID; later `.widget = .wifi` in M10), sound (volume/mute,
+  left `.widget = .volume` / right `pavucontrol`), time (`%a %d/%m %R`), keyboard layout;
+  plus battery (sysfs, disabled by default until configured), disk (`df`, disabled by default
+  until configured) and weather (placeholder until configured; HTTP extended in M9).
 * Theme: Catppuccin Mocha colors, Nerd Font `awesome4` glyphs, transparent idle background,
   state backgrounds info/good/warning/critical with dark foreground, separator disabled.
 * Data sources chosen and documented (proc/sysfs vs child tools; timeouts/caching).
@@ -182,24 +182,27 @@ Deliverables implemented and live-tested:
 * Live config net left click uses `.action = .{ .widget = .wifi }`; `wifi-menu` remains an
   external script if configured via `.cmd`.
 
-## M5 — Polish, packaging, release
+## M5 — Polish, packaging, release (done)
 
-Deliverables:
+* CLI: `--help`/`--version`/`--config`/`--calendar`; invalid arguments, unreadable config and
+  ZON parse errors print concise diagnostics to stderr and exit non-zero; ZON syntax errors
+  include file/line/column and notes; duplicate `.centered` reports a clear error; SIGTERM,
+  SIGINT and stdin EOF exit cleanly.
+* Live check as `status_command i3status-zig` under swaybar with the repository Debug binary;
+  release build verified via `nix build .`.
+* Documentation pass: README, AGENTS.md, doc/plan.md, doc/milestones.md, doc/README.md,
+  doc/handover.md and `CHANGELOG.md` match the v0.1.0 behavior and layout.
+* Version `0.1.0` synced across `build.zig.zon`, `flake.nix` and `src/main.zig`;
+  `CHANGELOG.md` added; tag `v0.1.0` published.
+* Optional: NixOS/home-manager module, CI workflow (not chosen; only if requested).
 
-* `--help`/`--version`, config validation errors, graceful SIGTERM/SIGINT/EOF, stderr logging
-  with `--log-level`.
-* Live check as `status_command i3status-zig` under sway; remove `i3status-rs-proxy` /
-  `sway-kb-label` / i3status-rust config references; README with NixOS/sway usage, config
-  reference and bar setup.
-* `nix build .` release checkpoint; version sync; changelog; tag release.
-* Optional: NixOS/home-manager module, CI workflow (not chosen earlier; only if requested).
-
-Acceptance: `nix build` clean; full bar session works from the Nix package; docs match the
-code; tag v0.1.0 published.
+Acceptance: `nix build .` clean; Nix-built binary runs and parses the live config; docs match
+the code; tag `v0.1.0` published.
 
 ## Deferred work / TODO
 
-* Multi-output calendar anchoring (v1 uses the focused output; click events lack an output id).
-* Weather data source/provider (the block is a placeholder for now).
-* Multi-output native popup placement beyond the focused output origin (single-output v1).
+* Multi-output popup/calendar anchoring (v1 uses the focused output; click events lack an
+  output id).
+* Provider-specific weather presets (generic configured HTTP via `curl` is implemented).
 * Exact centred clock (swaybar limitation; only possible with a swaybar patch or spacer hack).
+* New widgets beyond the v0.1.0 set (evaluate after daily use; keep v1 small).

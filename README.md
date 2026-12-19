@@ -3,7 +3,7 @@
 A minimal [i3bar JSON protocol](https://swaywm.org) status generator for **swaybar**, written
 in Zig. The core status generator has no third-party Zig dependencies; the native popup
 widgets link the system **Pango/Cairo** libraries for text rendering so their typography
-matches swaybar. It replaces the i3status-rust + proxy setup on this NixOS + sway machine and
+matches swaybar, and **libxkbcommon** for keyboard-layout-aware Wi-Fi text input. It replaces the i3status-rust + proxy setup on this NixOS + sway machine and
 fixes the gaps i3status-rust never solved natively:
 
 * fixed-width blocks (`min_width` + `align`) with adjacent fixed icon/value slots so values
@@ -21,10 +21,11 @@ status line) and is out of scope.
 
 ## Status
 
-M0–M4 are implemented and live-tested in swaybar, plus native layer-shell popup widgets:
-a calendar and a vertical hard-edged volume controller rendered with runtime Pango/Cairo text
-(no gsimplecal/GTK dependency). M5 (polish, packaging, helper-script cleanup and release) is
-next. See [doc/plan.md](doc/plan.md),
+**v0.1.0** — all milestones M0–M10 are implemented and live-tested in swaybar: the i3bar
+protocol loop, keyboard layout over direct sway IPC, core blocks, fixed-width slots, click
+geometry and built-in actions, a unique centered bar item, native layer-shell widgets
+(calendar, volume, disk, battery, Wi-Fi), configurable presentation and HTTP weather, and
+hover feedback. See [CHANGELOG.md](CHANGELOG.md), [doc/plan.md](doc/plan.md),
 [doc/milestones.md](doc/milestones.md), [doc/protocols.md](doc/protocols.md) and the
 [handover notes](doc/handover.md).
 
@@ -32,8 +33,8 @@ next. See [doc/plan.md](doc/plan.md),
 
 Requires Zig 0.17.1 plus the Pango/Cairo development/shared libraries (PangoCairo, Pango,
 Cairo, GObject, GLib) and libxkbcommon. The flake devShell provides `zig`, `pkg-config`,
-`pango`, `cairo`, `glib` and `libxkbcommon`; on this NixOS machine plain `zig build` also finds the 64-bit Nix store dev files when
-`pkg-config` is not on PATH.
+`pango`, `cairo`, `glib` and `libxkbcommon`; on this NixOS machine plain `zig build` also
+finds the 64-bit Nix store dev files when `pkg-config` is not on PATH.
 
 ```sh
 zig build                          # Debug build -> zig-out/bin/i3status-zig
@@ -58,7 +59,9 @@ i3status-zig [--config PATH] [--version] [--help] [--calendar]
 The status command is `i3status-zig` directly (swaybar writes click events to its stdin and
 reads the i3bar JSON protocol from stdout). Without `--config` it reads
 `$XDG_CONFIG_HOME/i3status-zig/config.zon` (or `~/.config/i3status-zig/config.zon`) if
-present and otherwise uses built-in defaults matching the current bar. `--calendar` opens the native calendar popup with the right-aligned fallback position (for a sway keybind).
+present and otherwise uses built-in defaults matching the current bar. `--calendar` opens the
+native calendar popup with the right-aligned fallback position (for a sway keybind).
+Configuration errors print the file/line diagnostics and exit non-zero.
 
 ## Blocks
 
@@ -69,8 +72,8 @@ device and adds Bluetooth/BlueZ batteries from `upower -d` — mouse, keyboard, 
 optional `.battery = "name"` pins one sysfs device; UPower entries also act as a fallback if a
 sysfs device transiently misses a scan; bar shows the worst/lowest device and left click lists
 all devices with name, level/percent and status), and
-`weather` (HTTP API configured with URL/credentials/headers/locations; placeholder until
-`api_url`/`value_path` and a location are configured).
+`weather` (HTTP API configured with URL/credentials/headers/locations/JSON `value_path`;
+renders a placeholder until an API URL, value path and location are configured).
 
 Data sources: `/proc/stat` and `/proc/meminfo` for cpu/memory, `wpctl` for sound, `nmcli` for
 net (`nmcli`/`wpctl` calls have timeouts and cached fallbacks), `/sys/class/power_supply` for
@@ -121,6 +124,8 @@ All fields are optional; missing fields use the defaults below.
         .border = "#585b70",
         .calendar = .{ .width = 216, .height = 206, .week_start = .monday },
         .volume = .{ .sink = null, .width = 72, .height = 210, .rail_width = 4, .knob_width = 20, .knob_height = 8 },
+        .disk = .{ .width = 480, .row_height = 28, .margin = 10, .bar_height = 8 },
+        .battery = .{ .width = 480, .row_height = 28, .margin = 10 },
         .wifi = .{ .width = 392, .row_height = 24, .margin = 8, .max_rows = 8, .refresh_interval_ms = 1000, .rescan_interval_ms = 10000 },
     },
     .blocks = .{
@@ -196,11 +201,14 @@ placeholders; `value_path` is a dot-separated JSON path into the API response.
 Click actions: each click entry has `button` (X11 button number: 1 left, 2 middle, 3 right,
 4–7 wheel, 8/9 side/extra; `0` matches any button), and either `cmd` (run via `/bin/sh -c`
 with the geometry env vars below) or `action` (`.{ .widget = .volume }`,
-`.{ .widget = .calendar }` or `.layout_next`). Custom `cmd` scripts work for any matching
-button on normal and centered blocks. External commands are spawned detached and reaped off
-the output loop.
-Default mapping: time left-click opens the native calendar, sound left-click opens the native
-volume widget, sound right-click opens `pavucontrol`, keyboard left-click switches layout.
+`.{ .widget = .calendar }`, `.{ .widget = .disk }`, `.{ .widget = .battery }`,
+`.{ .widget = .wifi }` or `.layout_next`). Custom `cmd` scripts work for any matching button
+on normal and centered blocks. External commands are spawned detached and reaped off the
+output loop.
+Default mapping: net left-click opens the native Wi-Fi widget, time left-click opens the
+native calendar, sound left-click opens the native volume widget, sound right-click opens
+`pavucontrol`, and keyboard left-click switches layout. Disk and battery left-click actions
+open their native popups when those optional blocks are configured.
 
 ### Click environment variables
 
@@ -256,20 +264,23 @@ swaybar/i3bar only forwards click events, not pointer motion.
 
 ### Native popup widgets
 
-The `.calendar` and `.volume` actions open hard-edged (square, no curves) Wayland
-layer-shell surfaces directly from i3status-zig, using a minimal raw Wayland client
-(`wl_shm`, `wl_compositor`, `wl_seat`, `zwlr_layer_shell_v1`) with no GTK/gsimplecal
-dependency. Shapes are sharp Cairo rectangles; text is rendered at runtime with Pango/Cairo
-using the same font description and font options as swaybar (`JetBrainsMono Nerd Font 10.5`,
-subpixel RGB antialiasing, fractional glyph positions), so widget text matches the bar.
+All `.widget` actions open hard-edged (square, no curves) Wayland layer-shell surfaces
+directly from i3status-zig, using a minimal raw Wayland client (`wl_shm`, `wl_compositor`,
+`wl_seat`, `zwlr_layer_shell_v1`) with no GTK/gsimplecal dependency. Shapes are sharp Cairo
+rectangles; text is rendered at runtime with Pango/Cairo using the same font description and
+font options as swaybar (`JetBrainsMono Nerd Font 10.5`, subpixel RGB antialiasing,
+fractional glyph positions), so widget text matches the bar. All widgets support hover
+feedback and close on Esc or click outside (Wi-Fi keeps Esc for returning from password mode
+to the network list).
 
 * **Calendar** (time left-click, or `i3status-zig --calendar` for a right-aligned keybind
-  fallback): month grid, yesterday/today highlight, square `<`/`>` month buttons, title
-  click resets to today, Esc or clicking outside closes it. Week starts Monday.
+  fallback): month grid, today highlight, square `<`/`>` month buttons, title click resets to
+  today, week starts Monday or Sunday per config.
 * **Volume** (sound left-click): vertical slim rail with a rectangular handler/knob;
   click/drag sets the default PipeWire sink volume via `wpctl set-volume`, updates the bar
-  immediately, and unmutes when dragged. Esc or clicking outside closes it. Sound right-click
-  still runs `pavucontrol`.
+  immediately, and unmutes when dragged. Sound right-click still runs `pavucontrol`.
+* **Disk**, **battery** and **Wi-Fi**: see the dedicated sections above; each anchors under
+  the clicked block and clamps to the focused output.
 
 Popup placement is anchored under the clicked logical block (for split icon/value blocks such
 as sound, the whole block is used rather than just the clicked half) and clamped to the
