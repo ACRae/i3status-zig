@@ -10,7 +10,7 @@ const sway = @import("sway.zig");
 const popup = @import("popup/manager.zig");
 const centered_mod = @import("centered/centered.zig");
 
-pub const version = "0.1.2";
+pub const version = "0.1.3";
 
 var stop_requested: std.atomic.Value(bool) = .init(false);
 

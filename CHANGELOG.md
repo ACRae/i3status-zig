@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.3 — 2026-12-19
 
 - Make external click commands single-instance per command string using an advisory `flock`
   lock held for the command's lifetime; repeated clicks while the command is still running
