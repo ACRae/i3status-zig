@@ -471,6 +471,8 @@ pub const Manager = struct {
             switch (ev.opcode) {
                 wayland.msg.pointer_enter => {
                     if (ev.payload.len < 16) return;
+                    const serial = std.mem.readInt(u32, ev.payload[0..4], .little);
+                    d.setCursorShape(serial, .pointer);
                     self.pointer_x = @intFromFloat(@round(readFixed(ev.payload[8..12])));
                     self.pointer_y = @intFromFloat(@round(readFixed(ev.payload[12..16])));
                 },

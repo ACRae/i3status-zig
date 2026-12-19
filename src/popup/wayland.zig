@@ -24,6 +24,8 @@ pub const ObjectKind = enum {
     layer_shell,
     surface,
     layer_surface,
+    cursor_shape_manager,
+    cursor_shape_device,
 };
 
 pub const msg = struct {
@@ -77,6 +79,15 @@ pub const msg = struct {
     pub const layer_surface_destroy: u16 = 7;
     pub const layer_surface_configure: u16 = 0;
     pub const layer_surface_closed: u16 = 1;
+
+    pub const cursor_shape_manager_get_pointer: u16 = 1;
+    pub const cursor_shape_device_set_shape: u16 = 1;
+};
+
+/// wp_cursor_shape_device_v1.shape values (cursor-shape-v1).
+pub const CursorShape = enum(u32) {
+    default = 1,
+    pointer = 4,
 };
 
 pub const Builder = struct {
@@ -155,6 +166,8 @@ pub const Display = struct {
     shm_id: u32 = 0,
     seat_id: u32 = 0,
     layer_shell_id: u32 = 0,
+    cursor_shape_manager_id: u32 = 0,
+    cursor_shape_device_id: u32 = 0,
     pointer_id: u32 = 0,
     keyboard_id: u32 = 0,
 
@@ -361,6 +374,24 @@ pub const Display = struct {
         return true;
     }
 
+    fn ensureCursorShapeDevice(self: *Display) !void {
+        if (self.cursor_shape_manager_id == 0 or self.pointer_id == 0 or self.cursor_shape_device_id != 0) return;
+        const id = try self.allocId(.cursor_shape_device);
+        var b = Builder.init(self.cursor_shape_manager_id, msg.cursor_shape_manager_get_pointer);
+        try b.putU32(id);
+        try b.putU32(self.pointer_id);
+        try self.send(b.finish(), null);
+        self.cursor_shape_device_id = id;
+    }
+
+    pub fn setCursorShape(self: *Display, serial: u32, shape: CursorShape) void {
+        if (self.cursor_shape_device_id == 0) return;
+        var b = Builder.init(self.cursor_shape_device_id, msg.cursor_shape_device_set_shape);
+        b.putU32(serial) catch return;
+        b.putU32(@backingInt(shape)) catch return;
+        self.send(b.finish(), null) catch {};
+    }
+
     fn ensureDevices(self: *Display, capabilities: u32) !void {
         if (self.seat_id == 0) return;
         if ((capabilities & 1) != 0 and self.pointer_id == 0) {
@@ -369,6 +400,7 @@ pub const Display = struct {
             try b.putU32(id);
             try self.send(b.finish(), null);
             self.pointer_id = id;
+            try self.ensureCursorShapeDevice();
         }
         if ((capabilities & 2) != 0 and self.keyboard_id == 0) {
             const id = try self.allocId(.keyboard);
@@ -486,6 +518,11 @@ pub const Display = struct {
                 const id = try self.allocId(.layer_shell);
                 try self.bind(name, iface, @min(server_version, 4), id);
                 self.layer_shell_id = id;
+            } else if (std.mem.eql(u8, iface, "wp_cursor_shape_manager_v1")) {
+                const id = try self.allocId(.cursor_shape_manager);
+                try self.bind(name, iface, @min(server_version, 1), id);
+                self.cursor_shape_manager_id = id;
+                try self.ensureCursorShapeDevice();
             }
         } else if (ev.object_id == sync_callback and kind == .callback and ev.opcode == 0) {
             done.* = true;
@@ -559,4 +596,9 @@ test "message builder encodes header, args and padded strings" {
     try std.testing.expectEqualSlices(u8, "hi\x00", bytes[16..19]);
     try std.testing.expectEqual(@as(u8, 0), bytes[19]);
     try std.testing.expectEqual(@as(i32, -5), @as(i32, @bitCast(std.mem.readInt(u32, bytes[20..24], .little))));
+}
+
+test "cursor shape enum matches cursor-shape-v1 values" {
+    try std.testing.expectEqual(@as(u32, 1), @backingInt(CursorShape.default));
+    try std.testing.expectEqual(@as(u32, 4), @backingInt(CursorShape.pointer));
 }

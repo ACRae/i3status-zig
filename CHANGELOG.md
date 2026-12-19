@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Set cursor shape explicitly through `wp_cursor_shape_manager_v1` on native surfaces
+  (default arrow over non-interactive areas, pointer hand over interactive popup items and the
+  centered bar item), preventing stale cursor images such as a text I-beam from leaking into
+  popups when the pointer enters from another window.
 - Restrict hover highlighting to interactive widget items: calendar prev/next buttons and
   title, volume rail/knob, and Wi-Fi network rows. Calendar day cells, disk/battery rows and
   other non-interactive areas no longer change color on hover.

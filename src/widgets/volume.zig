@@ -165,6 +165,10 @@ pub const Widget = struct {
         return changed;
     }
 
+    pub fn isHoveringInteractive(self: *const Widget) bool {
+        return self.hovered or self.dragging;
+    }
+
     /// Updates hover/drag state from pointer motion; returns true when the
     /// visual state changed.
     pub fn pointerMotion(self: *Widget, px: i32, py: i32) bool {

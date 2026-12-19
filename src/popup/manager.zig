@@ -113,6 +113,8 @@ pub const Manager = struct {
 
     pointer_x: i32 = 0,
     pointer_y: i32 = 0,
+    pointer_serial: u32 = 0,
+    cursor_shape: ?wayland.CursorShape = null,
     keyboard_focused: bool = false,
 
     pub fn init(io: Io, gpa: std.mem.Allocator, env: *const std.process.Environ.Map, cfg: *const config.Config) Manager {
@@ -196,6 +198,8 @@ pub const Manager = struct {
         self.configured = false;
         self.keyboard_focused = false;
         self.needs_redraw = false;
+        self.pointer_serial = 0;
+        self.cursor_shape = null;
         self.widget = switch (req.kind) {
             .calendar => .{ .calendar = calendar_widget.Widget.init(self.io, self.gpa, &self.cfg.widgets.calendar) },
             .volume => .{ .volume = volume_widget.Widget.init(self.io, self.gpa, &self.cfg.widgets.volume, soundSink(self.cfg)) },
@@ -292,6 +296,8 @@ pub const Manager = struct {
         }
         self.keyboard_focused = false;
         self.needs_redraw = false;
+        self.pointer_serial = 0;
+        self.cursor_shape = null;
     }
 
     fn fail(self: *Manager) void {
@@ -412,6 +418,27 @@ pub const Manager = struct {
         self.needs_redraw = false;
     }
 
+    fn currentCursorShape(self: *const Manager) wayland.CursorShape {
+        const w = &(self.widget orelse return .default);
+        return switch (w.*) {
+            .calendar => |*cal| if (cal.isHoveringInteractive()) .pointer else .default,
+            .volume => |*vol| if (vol.isHoveringInteractive()) .pointer else .default,
+            .wifi => |*wifi| if (wifi.isHoveringInteractive()) .pointer else .default,
+            .disk, .battery => .default,
+        };
+    }
+
+    fn updateCursorShape(self: *Manager) void {
+        if (self.pointer_serial == 0) return;
+        const want = self.currentCursorShape();
+        if (self.cursor_shape) |cur| {
+            if (cur == want) return;
+        }
+        const d = &(self.display orelse return);
+        d.setCursorShape(self.pointer_serial, want);
+        self.cursor_shape = want;
+    }
+
     fn handlePointerPress(self: *Manager) void {
         var changed = false;
         if (self.widget) |*w| {
@@ -422,6 +449,7 @@ pub const Manager = struct {
                 .wifi => |*wifi| changed = wifi.pointerPress(self.pointer_x, self.pointer_y),
             }
         }
+        self.updateCursorShape();
         if (changed) self.draw();
     }
 
@@ -433,6 +461,7 @@ pub const Manager = struct {
                 .calendar, .disk, .battery, .wifi => {},
             }
         }
+        self.updateCursorShape();
         if (changed) self.draw();
     }
 
@@ -446,6 +475,7 @@ pub const Manager = struct {
                 .wifi => |*wifi| changed = wifi.pointerMotion(self.pointer_x, self.pointer_y),
             }
         }
+        self.updateCursorShape();
         if (changed) self.draw();
     }
 
@@ -459,6 +489,7 @@ pub const Manager = struct {
                 .wifi => |*wifi| changed = wifi.pointerLeave(),
             }
         }
+        self.cursor_shape = null;
         if (changed) self.draw();
     }
 
@@ -497,6 +528,8 @@ pub const Manager = struct {
             switch (ev.opcode) {
                 wayland.msg.pointer_enter => {
                     if (ev.payload.len < 16) return;
+                    self.pointer_serial = std.mem.readInt(u32, ev.payload[0..4], .little);
+                    self.cursor_shape = null;
                     const sx = readFixed(ev.payload[8..12]);
                     const sy = readFixed(ev.payload[12..16]);
                     self.pointer_x = @intFromFloat(@round(sx));

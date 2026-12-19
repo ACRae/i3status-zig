@@ -171,6 +171,10 @@ pub const Widget = struct {
         return true;
     }
 
+    pub fn isHoveringInteractive(self: *const Widget) bool {
+        return self.hover != .none;
+    }
+
     /// Updates hover state for interactive controls only (month buttons and
     /// title); returns true when the highlight changed and needs a redraw.
     pub fn pointerMotion(self: *Widget, px: i32, py: i32) bool {

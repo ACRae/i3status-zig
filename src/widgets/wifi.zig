@@ -595,6 +595,11 @@ pub const Widget = struct {
         return pos;
     }
 
+    pub fn isHoveringInteractive(self: *const Widget) bool {
+        if (self.hover_pos) |pos| return pos < self.visibleCount();
+        return false;
+    }
+
     pub fn pointerMotion(self: *Widget, px: i32, py: i32) bool {
         const pos = self.rowAt(px, py);
         if (pos == self.hover_pos) return false;

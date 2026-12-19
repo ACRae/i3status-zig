@@ -263,6 +263,12 @@ title (click resets to today), volume rail + knob (click/drag), and Wi-Fi networ
 rows, and the Wi-Fi input/status line. The status bar blocks themselves cannot receive hover
 events — swaybar/i3bar only forwards click events, not pointer motion.
 
+Native surfaces also set their cursor explicitly with `wp_cursor_shape_manager_v1`: the
+default arrow over popup backgrounds and non-interactive areas, a pointer hand over
+interactive items and the centered clickable bar item. This prevents the compositor's
+previous cursor image (for example a text I-beam from an editor) from leaking into popups
+when the pointer enters from another window.
+
 ### Native popup widgets
 
 All `.widget` actions open hard-edged (square, no curves) Wayland layer-shell surfaces
