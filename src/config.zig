@@ -38,6 +38,9 @@ pub const BlockConfig = struct {
     min_width: ?u32 = null,
     text_align: ?protocol.Align = null,
     split: ?bool = null,
+    /// Render this block as a native top-center bar item instead of in the
+    /// right-aligned i3bar status line. Valid on at most one block.
+    centered: bool = false,
     format: ?[]const u8 = null,
     info: ?f64 = null,
     warning: ?f64 = null,
@@ -167,7 +170,7 @@ pub fn defaultValueWidth(kind: Kind) u32 {
 
 pub fn parseZon(gpa: std.mem.Allocator, arena: std.mem.Allocator, source: [:0]const u8) !Config {
     var diagnostics: std.zon.parse.Diagnostics = undefined;
-    return std.zon.parse.fromSlice(Config, .{
+    const cfg = std.zon.parse.fromSlice(Config, .{
         .gpa = gpa,
         .arena = arena,
         .source = source,
@@ -177,6 +180,12 @@ pub fn parseZon(gpa: std.mem.Allocator, arena: std.mem.Allocator, source: [:0]co
         error.OutOfMemory => return error.OutOfMemory,
         error.ParseZon => return error.InvalidConfig,
     };
+    var centered_count: usize = 0;
+    for (cfg.blocks) |block| {
+        if (block.centered) centered_count += 1;
+    }
+    if (centered_count > 1) return error.InvalidConfig;
+    return cfg;
 }
 
 test "default config preserves current bar blocks and theme" {
@@ -239,4 +248,31 @@ test "ZON config rejects bad syntax" {
     var arena_inst = std.heap.ArenaAllocator.init(gpa);
     defer arena_inst.deinit();
     try std.testing.expectError(error.InvalidConfig, parseZon(gpa, arena_inst.allocator(), ".{ .blocks = oops }"));
+}
+
+test "centered block is optional and unique" {
+    const gpa = std.testing.allocator;
+    var arena_inst = std.heap.ArenaAllocator.init(gpa);
+    defer arena_inst.deinit();
+    const one: [:0]const u8 =
+        \\.{
+        \\    .blocks = .{
+        \\        .{ .kind = .time, .centered = true },
+        \\        .{ .kind = .cpu },
+        \\    },
+        \\}
+    ;
+    const cfg = try parseZon(gpa, arena_inst.allocator(), one);
+    try std.testing.expect(cfg.blocks[0].centered);
+    try std.testing.expect(!cfg.blocks[1].centered);
+
+    const two: [:0]const u8 =
+        \\.{
+        \\    .blocks = .{
+        \\        .{ .kind = .time, .centered = true },
+        \\        .{ .kind = .cpu, .centered = true },
+        \\    },
+        \\}
+    ;
+    try std.testing.expectError(error.InvalidConfig, parseZon(gpa, arena_inst.allocator(), two));
 }

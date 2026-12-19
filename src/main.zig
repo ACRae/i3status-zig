@@ -8,6 +8,7 @@ const blocks = @import("blocks.zig");
 const actions = @import("actions.zig");
 const sway = @import("sway.zig");
 const popup = @import("popup/manager.zig");
+const centered_mod = @import("centered/centered.zig");
 
 pub const version = "0.0.1";
 
@@ -102,8 +103,30 @@ fn loadConfig(
 fn emitStatus(out: *Io.Writer, states: []blocks.BlockState, cfg: *const config.Config) !void {
     var arr: [64]protocol.Block = undefined;
     var n: usize = 0;
-    for (states) |*state| state.appendBlocks(&arr, &n, &cfg.theme);
+    for (states) |*state| {
+        if (state.cfg.centered) continue;
+        state.appendBlocks(&arr, &n, &cfg.theme);
+    }
     try protocol.writeStatus(out, arr[0..n]);
+}
+
+fn processClickEvent(
+    io: Io,
+    gpa: std.mem.Allocator,
+    env: *const std.process.Environ.Map,
+    cfg: *const config.Config,
+    states: []blocks.BlockState,
+    popups: *popup.Manager,
+    event: protocol.ClickEvent,
+    now: i64,
+) void {
+    const outcome = actions.dispatch(io, gpa, env, cfg, event);
+    if (outcome.refresh_keyboard) {
+        for (states) |*state| {
+            if (state.cfg.kind == .keyboard) state.next_due_ms = now;
+        }
+    }
+    if (outcome.popup_request) |req| popups.toggle(req);
 }
 
 fn pumpClickLines(
@@ -128,13 +151,7 @@ fn pumpClickLines(
         if (parsed) |p_val| {
             var p = p_val;
             defer p.deinit();
-            const outcome = actions.dispatch(io, gpa, env, cfg, p.event);
-            if (outcome.refresh_keyboard) {
-                for (states) |*state| {
-                    if (state.cfg.kind == .keyboard) state.next_due_ms = now;
-                }
-            }
-            if (outcome.popup_request) |req| popups.toggle(req);
+            processClickEvent(io, gpa, env, cfg, states, popups, p.event, now);
         }
     }
 }
@@ -194,6 +211,9 @@ pub fn main(init: std.process.Init) !void {
     var popups = popup.Manager.init(io, gpa, env, &cfg);
     defer popups.deinit();
 
+    var centered = centered_mod.Manager.init(io, gpa, env, &cfg);
+    defer centered.deinit();
+
     var sway_sub: ?sway.Subscription = null;
     defer if (sway_sub) |*sub| sub.close(io);
     var next_sway_attempt_ms: i64 = 0;
@@ -206,6 +226,7 @@ pub fn main(init: std.process.Init) !void {
     for (states) |*state| {
         state.refresh(io, gpa, env);
         state.next_due_ms = start_ms + state.interval_ms;
+        if (state.cfg.centered) centered.update(state);
     }
 
     var stdout_buffer: [8192]u8 = undefined;
@@ -240,7 +261,7 @@ pub fn main(init: std.process.Init) !void {
         if (timeout_i64 > 1000) timeout_i64 = 1000;
         const timeout_ms: i32 = @intCast(timeout_i64);
 
-        var fds: [3]std.posix.pollfd = undefined;
+        var fds: [4]std.posix.pollfd = undefined;
         var nfds: usize = 0;
         fds[nfds] = .{ .fd = std.posix.STDIN_FILENO, .events = std.posix.POLL.IN, .revents = 0 };
         nfds += 1;
@@ -254,6 +275,12 @@ pub fn main(init: std.process.Init) !void {
         if (popups.pollFd()) |wl_fd| {
             fds[nfds] = .{ .fd = wl_fd, .events = std.posix.POLL.IN, .revents = 0 };
             wl_idx = nfds;
+            nfds += 1;
+        }
+        var centered_idx: ?usize = null;
+        if (centered.pollFd()) |cfd| {
+            fds[nfds] = .{ .fd = cfd, .events = std.posix.POLL.IN, .revents = 0 };
+            centered_idx = nfds;
             nfds += 1;
         }
 
@@ -302,6 +329,17 @@ pub fn main(init: std.process.Init) !void {
                     popups.handleEvents();
                 }
             }
+
+            if (centered_idx) |idx| {
+                const c_revents = fds[idx].revents;
+                if (c_revents & (std.posix.POLL.IN | std.posix.POLL.HUP | std.posix.POLL.ERR) != 0) {
+                    centered.handleEvents();
+                    now = nowMs(io);
+                    while (centered.takeClick()) |ev| {
+                        processClickEvent(io, gpa, env, &cfg, states, &popups, ev, now);
+                    }
+                }
+            }
         }
 
         if (popups.takeSoundDirty()) {
@@ -315,7 +353,11 @@ pub fn main(init: std.process.Init) !void {
             if (now >= state.next_due_ms) {
                 state.refresh(io, gpa, env);
                 state.next_due_ms = now + state.interval_ms;
-                changed = true;
+                if (state.cfg.centered) {
+                    centered.update(state);
+                } else {
+                    changed = true;
+                }
             }
         }
 
@@ -354,4 +396,5 @@ test {
     _ = @import("popup/ui.zig");
     _ = @import("calendar/calendar.zig");
     _ = @import("volume/volume.zig");
+    _ = @import("centered/centered.zig");
 }

@@ -10,6 +10,8 @@ fixes the gaps i3status-rust never solved natively:
   changing (mute, CPU 100%) never shift the bar;
 * native click geometry (`x`, `relative_x`, `width`, `height`, …) exposed to external click
   commands as `I3S_*` environment variables and used by the built-in calendar action;
+* a unique centered bar item (`.centered = true`) rendered at the exact horizontal centre of
+  the output, independent of swaybar's right-aligned status line and tray;
 * a built-in keyboard-layout block that derives the short layout code (PT/US) from sway's
   `xkb_layout` and active layout index over direct sway IPC, with a small fallback mapping;
 * no proxy wrapper script — swaybar talks to i3status-zig directly.
@@ -132,6 +134,7 @@ All fields are optional; missing fields use the defaults below.
         .{
             .kind = .time,
             .format = "%a %d/%m %R",
+            // .centered = true, // at most one block; renders at output centre
             .clicks = .{ .{ .button = 1, .action = .calendar } },
         },
         // Optional, off by default:
@@ -149,8 +152,9 @@ overrides it.
 
 Per-block fields: `kind`, `name`, `instance`, `interval_ms`, `icon`, `icon_width`,
 `value_width`, `min_width`, `text_align` (`.left`/`.center`/`.right`; emitted as the i3bar
-`align` field), `split`, `format`, thresholds `info`/`warning`/`critical`, `device`, `sink`,
-`mount`, `battery`, `lat`, `lon`, `placeholder`, and `clicks`.
+`align` field), `split`, `centered` (at most one block may set `true`), `format`, thresholds
+`info`/`warning`/`critical`, `device`, `sink`, `mount`, `battery`, `lat`, `lon`,
+`placeholder`, and `clicks`.
 
 Click actions: each click entry has `button` (1 left, 2 middle, 3 right), and either `cmd`
 (run via `/bin/sh -c` with the geometry env vars below) or `action` (`.calendar`, `.volume`
@@ -165,6 +169,17 @@ External click commands receive the parent environment plus:
 `I3S_BLOCK_NAME`, `I3S_INSTANCE`, `I3S_BUTTON`, `I3S_EVENT`, `I3S_X`, `I3S_Y`,
 `I3S_RELATIVE_X`, `I3S_RELATIVE_Y`, `I3S_WIDTH`, `I3S_HEIGHT`, `I3S_SCALE`,
 `I3S_CENTER_X` (pixel values rounded to integers; `I3S_CENTER_X = x - relative_x + width/2`).
+
+### Centered bar item
+
+Setting `.centered = true` on a block moves it out of the right-aligned i3bar status array
+into a persistent native layer-shell surface anchored to the top edge. Layer-shell centres a
+top-anchored surface with no left/right anchor horizontally, so the item sits at the exact
+output centre (960px on a 1920px output) regardless of tray width or other blocks. Only one
+block may set `centered`; multiple entries are rejected as an invalid config. The centered
+item keeps its block formatting, theme/state backgrounds, refresh interval and click actions;
+its clicks synthesize normal `I3S_*` geometry centred on the output, so the calendar popup
+opens centred beneath it. Multi-output anchoring uses the focused output (same v1 limitation).
 
 ### Native popup widgets
 

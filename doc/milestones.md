@@ -19,6 +19,7 @@ day-to-day loop.
 | M4 | Fixed widths, click geometry, calendar | No layout shift on mute/CPU 100%; `calendar` anchored from native click geometry; proxy removed | **done** (live bar verified; old helper scripts remain on disk, unreferenced) |
 | M5 | Polish, packaging, release | CLI/config/errors, live bar check, `nix build` clean, README/docs, tag | planned |
 | M6 | Native popup widgets | Native layer-shell calendar replaces gsimplecal; sound left-click opens vertical slider volume widget, right-click pavucontrol; runtime Pango/Cairo text matching bar; hard edges | **done** (live tested) |
+| M7 | Centered bar item | `.centered = true` allowed on at most one block; rendered at exact horizontal output centre via top-anchored layer-shell surface; clicks/popups work | **done** (live tested) |
 
 ## M0 — Repo scaffold and handover docs (done)
 
@@ -130,6 +131,16 @@ Deliverables implemented and live-tested:
   left-click opens volume widget, sound right-click runs `pavucontrol`; time left-click opens
   calendar.
 * `--calendar` opens the native calendar right-aligned and blocks until closed.
+
+## M7 — Centered bar item (done)
+
+* Config: `BlockConfig.centered: bool = false`, validated so at most one block has it.
+* `src/centered/centered.zig`: persistent overlay-layer surface anchored top only (no left/right
+  anchor → compositor centres horizontally) at bar height; renders the block's protocol slots
+  with Cairo/Pango using bar background/text/state colors; pointer clicks synthesize normal
+  click geometry centred on the output so calendar popups open under the centered item.
+* `src/main.zig`: centered states are skipped in the right-aligned status array and updated via
+  the centered manager on refresh; its Wayland fd is polled alongside stdin/sway/popup fds.
 
 ## M5 — Polish, packaging, release
 

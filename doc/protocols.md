@@ -149,6 +149,12 @@ surfaces created directly by the status generator over `$WAYLAND_DISPLAY`:
 * Calendar: Monday-start month grid, today highlight, `<`/`>` square buttons, title click
   resets to today; Esc, click-outside (keyboard leave), layer closed, or toggling the time
   block closes it. `i3status-zig --calendar` opens it standalone right-aligned for keybinds.
+* Centered item (`.centered = true`, validated at most once): not emitted in the i3bar status
+  array; hosted by a persistent layer-shell surface anchored top only (no left/right anchor
+  → centred horizontally), overlay layer, height = bar height, exclusive zone -1, keyboard
+  interactivity none. It draws the same block slots (text/colors/background/align/min_width)
+  and synthesizes normal click events whose `x - relative_x + width/2` equals the output centre,
+  so popups anchor under it. Multi-output still uses the focused/compositor-chosen output.
 * Verified on sway 1.12: `RUN_COMMAND` payload is the raw command string (not JSON-quoted)
   and replies are JSON like `[ { "success": true } ]`; JSON-quoted payloads are rejected.
 

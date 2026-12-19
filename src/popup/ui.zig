@@ -6,6 +6,7 @@ const config = @import("../config.zig");
 const pango_text = @import("text.zig");
 
 pub const Rgb = pango_text.Rgb;
+pub const Rgba = pango_text.Rgba;
 
 pub const Rect = struct {
     x: i32,
@@ -17,6 +18,18 @@ pub const Rect = struct {
         return px >= self.x and px < self.x + self.w and py >= self.y and py < self.y + self.h;
     }
 };
+
+pub fn parseHexColorRgba(spec: []const u8) ?Rgba {
+    var s = std.mem.trim(u8, spec, " \t\r\n");
+    if (s.len == 0 or s[0] != '#') return null;
+    s = s[1..];
+    if (s.len != 6 and s.len != 8) return null;
+    const r = std.fmt.parseInt(u8, s[0..2], 16) catch return null;
+    const g = std.fmt.parseInt(u8, s[2..4], 16) catch return null;
+    const b = std.fmt.parseInt(u8, s[4..6], 16) catch return null;
+    const a = if (s.len == 8) (std.fmt.parseInt(u8, s[6..8], 16) catch return null) else 255;
+    return .{ .r = r, .g = g, .b = b, .a = a };
+}
 
 pub fn parseHexColor(spec: []const u8) ?Rgb {
     var s = std.mem.trim(u8, spec, " \t\r\n");
@@ -89,6 +102,18 @@ pub const Canvas = struct {
 
     pub fn drawTextCentered(self: *Canvas, center_x: i32, y: i32, value: []const u8, color: Rgb) void {
         self.context.drawTextCentered(@floatFromInt(center_x), @floatFromInt(y), value, color);
+    }
+
+    pub fn fillRectRgba(self: *Canvas, x: i32, y: i32, w: i32, h: i32, color: Rgba) void {
+        self.context.fillRectRgba(x, y, w, h, color);
+    }
+
+    pub fn measureText(self: *Canvas, value: []const u8) pango_text.TextExtents {
+        return self.context.measureText(value);
+    }
+
+    pub fn drawTextAt(self: *Canvas, x: f64, y: f64, value: []const u8, color: Rgba) void {
+        self.context.drawTextRgba(x, y, value, color);
     }
 };
 

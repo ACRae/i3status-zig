@@ -12,6 +12,13 @@ pub const Rgb = struct {
     b: u8,
 };
 
+pub const Rgba = struct {
+    r: u8,
+    g: u8,
+    b: u8,
+    a: u8 = 255,
+};
+
 const cairo_t = opaque {};
 const cairo_surface_t = opaque {};
 const cairo_font_options_t = opaque {};
@@ -43,6 +50,7 @@ extern "c" fn cairo_destroy(cr: *cairo_t) void;
 extern "c" fn cairo_save(cr: *cairo_t) void;
 extern "c" fn cairo_restore(cr: *cairo_t) void;
 extern "c" fn cairo_set_source_rgb(cr: *cairo_t, r: f64, g: f64, b: f64) void;
+extern "c" fn cairo_set_source_rgba(cr: *cairo_t, r: f64, g: f64, b: f64, a: f64) void;
 extern "c" fn cairo_set_operator(cr: *cairo_t, operator: c_int) void;
 extern "c" fn cairo_set_antialias(cr: *cairo_t, antialias: c_int) void;
 extern "c" fn cairo_rectangle(cr: *cairo_t, x: f64, y: f64, width: f64, height: f64) void;
@@ -68,6 +76,8 @@ extern "c" fn pango_cairo_update_layout(cr: *cairo_t, layout: *pango_layout_t) v
 extern "c" fn pango_cairo_show_layout(cr: *cairo_t, layout: *pango_layout_t) void;
 extern "c" fn pango_cairo_context_set_font_options(context: *pango_context_t, options: *const cairo_font_options_t) void;
 extern "c" fn g_object_unref(object: *g_object) void;
+
+pub const TextExtents = struct { width: i32, height: i32 };
 
 pub const Context = struct {
     surface: *cairo_surface_t,
@@ -125,6 +135,16 @@ pub const Context = struct {
         );
     }
 
+    fn setColorRgba(self: *Context, color: Rgba) void {
+        cairo_set_source_rgba(
+            self.cr,
+            @as(f64, @floatFromInt(color.r)) / 255.0,
+            @as(f64, @floatFromInt(color.g)) / 255.0,
+            @as(f64, @floatFromInt(color.b)) / 255.0,
+            @as(f64, @floatFromInt(color.a)) / 255.0,
+        );
+    }
+
     pub fn fill(self: *Context, color: Rgb) void {
         cairo_save(self.cr);
         cairo_set_operator(self.cr, CAIRO_OPERATOR_SOURCE);
@@ -134,14 +154,27 @@ pub const Context = struct {
     }
 
     pub fn fillRect(self: *Context, x: i32, y: i32, w: i32, h: i32, color: Rgb) void {
-        if (w <= 0 or h <= 0) return;
+        self.fillRectRgba(x, y, w, h, .{ .r = color.r, .g = color.g, .b = color.b });
+    }
+
+    pub fn fillRectRgba(self: *Context, x: i32, y: i32, w: i32, h: i32, color: Rgba) void {
+        if (w <= 0 or h <= 0 or color.a == 0) return;
         cairo_save(self.cr);
-        cairo_set_operator(self.cr, CAIRO_OPERATOR_SOURCE);
-        self.setColor(color);
+        cairo_set_operator(self.cr, if (color.a == 255) CAIRO_OPERATOR_SOURCE else CAIRO_OPERATOR_OVER);
+        self.setColorRgba(color);
         cairo_set_antialias(self.cr, CAIRO_ANTIALIAS_NONE);
         cairo_rectangle(self.cr, @floatFromInt(x), @floatFromInt(y), @floatFromInt(w), @floatFromInt(h));
         cairo_fill(self.cr);
         cairo_restore(self.cr);
+    }
+
+    pub fn measureText(self: *Context, text: []const u8) TextExtents {
+        const layout = self.makeLayout(text) catch return .{ .width = 0, .height = 0 };
+        defer g_object_unref(@ptrCast(layout));
+        var w: c_int = 0;
+        var h: c_int = 0;
+        pango_layout_get_pixel_size(layout, &w, &h);
+        return .{ .width = w, .height = h };
     }
 
     fn makeLayout(self: *Context, text: []const u8) !*pango_layout_t {
@@ -160,11 +193,15 @@ pub const Context = struct {
     }
 
     pub fn drawText(self: *Context, x: f64, y: f64, text: []const u8, color: Rgb) void {
+        self.drawTextRgba(x, y, text, .{ .r = color.r, .g = color.g, .b = color.b });
+    }
+
+    pub fn drawTextRgba(self: *Context, x: f64, y: f64, text: []const u8, color: Rgba) void {
         const layout = self.makeLayout(text) catch return;
         defer g_object_unref(@ptrCast(layout));
         cairo_save(self.cr);
         cairo_set_operator(self.cr, CAIRO_OPERATOR_OVER);
-        self.setColor(color);
+        self.setColorRgba(color);
         cairo_move_to(self.cr, x, y);
         pango_cairo_show_layout(self.cr, layout);
         cairo_restore(self.cr);

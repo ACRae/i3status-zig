@@ -21,6 +21,8 @@ built to fix the gaps i3status-rust never solved natively.
 8. Native hard-edged Wayland popup widgets: calendar (replaces gsimplecal) and a vertical
    volume controller (left click on sound; right click still opens pavucontrol), with runtime
    Pango/Cairo text rendering matching swaybar's font options (no third-party Zig deps).
+9. Unique centered bar item: `.centered = true` on at most one block, rendered at the exact
+   horizontal output centre by a persistent top-anchored layer-shell surface.
 6. Pure Zig, no C dependencies, no `jq`/`swaymsg` subprocess on the hot path where direct
    `/proc`/sysfs/sway-IPC reads are available; fast Debug builds.
 7. Works out of the box on NixOS + sway; same bar look as today.
@@ -82,6 +84,7 @@ From the i3status-rust gap review (see `doc/handover.md` for the full table):
 | D15 | Native popup implementation: raw Wayland client over `$WAYLAND_DISPLAY` (wl_display/wl_registry/wl_compositor/wl_shm/wl_seat + zwlr_layer_shell_v1), wl_shm buffers via memfd + SCM_RIGHTS, keyboard interactivity exclusive for Esc/click-outside close. Shapes are hard-edged Cairo rectangles; text is rendered at runtime with Pango/Cairo using `JetBrainsMono Nerd Font 10.5`, RGB subpixel antialiasing, fractional glyph positions and single-paragraph layout matching swaybar. Build links system Pango/Cairo (pkg-config in Nix; Nix-store dev fallback for plain `zig build`). | Pre-rasterized bitmap atlas; GTK/gtk4-layer-shell; libwayland-client. | Matches bar font rendering; only Pango/Cairo linked (no GTK); raw Wayland subset kept minimal. |
 | D16 | Popup code organization: `src/popup/` hosts the generic layer-shell popup manager, shared Cairo canvas/palette, raw Wayland client and Pango text layer; `src/calendar/` owns the calendar widget state/math/rendering/input; `src/volume/` owns the volume widget state/wpctl commands/rendering/input. Widgets know nothing about Wayland buffers/events. | Single `popup.zig` monolith; per-widget Wayland clients. | Clear responsibility split; widgets are independently testable; shared host avoids duplicated protocol code. |
 | D17 | Popup typography source: by default native popup text uses the running sway bar's font, read via sway IPC `GET_BAR_CONFIG` (first configured bar) at popup-manager init; config `font` is an optional override; fallback is `JetBrainsMono Nerd Font 10.5`. | Hardcoded font; separate manual config only; parsing sway config file text. | Matches the live bar without duplicating sway config; IPC returns the resolved bar font (including fontconfig aliases). |
+| D18 | Centered bar item: per-block `.centered = true`, validated to at most one block. Removed from the right-aligned i3bar status array and rendered by a persistent native layer-shell surface anchored top only (no left/right anchor → compositor centres horizontally), overlay layer, opaque bar-colored background, same block formatting/theme/actions. Clicks synthesize normal `I3S_*` geometry centred on the output so popups anchor under it. | Spacer blocks in swaybar status line (tray-width dependent); separate bar tool; fixed tray-width offset. | Exact output centre independent of tray/status-line layout; reuses existing Wayland/Pango code. |
 
 ## Architecture (proposed)
 
@@ -102,6 +105,7 @@ src/popup/wayland.zig  minimal raw Wayland client (wl_shm, layer-shell, seat/poi
 src/popup/text.zig     Pango/Cairo text rendering matching swaybar font options
 src/calendar/calendar.zig  calendar popup widget (date math, month grid, hit testing)
 src/volume/volume.zig      vertical volume popup widget (wpctl, slim rail, hit testing)
+src/centered/centered.zig  unique top-center layer-shell bar item
 build.zig(+.zon)    build; `zig build test` runs unit tests
 flake.nix           package (zigStdenv + zig.hook, ReleaseSafe) + devShell
 doc/                plan, milestones, protocols, handover, Zig 0.17 patterns

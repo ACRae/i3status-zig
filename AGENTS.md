@@ -62,6 +62,7 @@ src/popup/          popup host + shared UI/rendering infrastructure
   wayland.zig       minimal raw Wayland client (wl_shm, layer-shell, seat/pointer/keyboard)
 src/calendar/       calendar popup widget (date math, month grid, hit testing)
 src/volume/         vertical volume popup widget (wpctl, slim rail, hit testing)
+src/centered/       unique top-center layer-shell bar item (`.centered = true`)
 build.zig(+.zon)    build; `zig build test` runs unit tests
 flake.nix           package (zigStdenv + zig.hook, ReleaseSafe) and dev shell
 tools/zig_probe.zig hermetic Zig 0.17 API probe (`zig test tools/zig_probe.zig`)
@@ -158,11 +159,13 @@ Full details and snippets: `doc/zig-0.17.md`. Highlights:
 * **swaybar right-aligns the whole status line** (status blocks are rendered right-to-left from
   the right edge of the output, to the left of the tray). There is no per-block position; a
   truly centred clock is impossible from a status command — do not promise it.
-* The i3bar protocol has **no popup mechanism**. i3status-zig renders its own native
-  layer-shell popups (calendar and volume widget) over a raw Wayland client with wl_shm:
-  hard-edged Cairo rectangles and runtime Pango/Cairo text with the bar's font options, no
-  GTK/gsimplecal dependency. Popup placement uses the click geometry + focused output from
-  sway IPC.
+* The i3bar protocol has **no popup mechanism or center anchor**. i3status-zig renders its own
+  native layer-shell popups (calendar and volume widget) over a raw Wayland client with
+  wl_shm: hard-edged Cairo rectangles and runtime Pango/Cairo text with the bar's font
+  options, no GTK/gsimplecal dependency. A block marked `.centered = true` (at most one,
+  validated) is removed from the right-aligned status array and rendered by a persistent
+  top-anchored layer-shell surface (no left/right anchor => compositor centres it). Popup
+  placement uses the click geometry + focused output from sway IPC.
 * Keyboard layout: `swaymsg -t get_inputs` exposes `xkb_layout_names` (display names, e.g.
   `"Portuguese"`, `"English (US)"`) and `xkb_active_layout_index`/`xkb_active_layout_name`;
   the short codes (`pt`, `us`) come from the sway config `xkb_layout "pt,us"` line. Subscribe
