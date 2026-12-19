@@ -55,9 +55,13 @@ src/protocol.zig    i3bar header/array framing, block JSON, click-event parsing
 src/blocks.zig      cpu, memory, net, sound, keyboard layout, time, battery, disk, weather
 src/sway.zig        direct sway IPC client (SWAYSOCK): inputs, subscribe input, outputs/tree, commands
 src/actions.zig     click dispatch: I3S_* env commands, layout switch, popup requests
-src/wayland.zig     minimal raw Wayland client (wl_shm, layer-shell, seat/pointer/keyboard)
-src/popup.zig       native calendar + vertical volume widget rendering and hit-testing
-src/text.zig        Pango/Cairo text rendering matching swaybar font options
+src/popup/          popup host + shared UI/rendering infrastructure
+  manager.zig       generic layer-shell popup host (lifecycle, buffers, input, widget dispatch)
+  ui.zig            shared Rect/Rgb/Palette/Cairo Canvas
+  text.zig          Pango/Cairo text rendering matching swaybar font options
+  wayland.zig       minimal raw Wayland client (wl_shm, layer-shell, seat/pointer/keyboard)
+src/calendar/       calendar popup widget (date math, month grid, hit testing)
+src/volume/         vertical volume popup widget (wpctl, slim rail, hit testing)
 build.zig(+.zon)    build; `zig build test` runs unit tests
 flake.nix           package (zigStdenv + zig.hook, ReleaseSafe) and dev shell
 tools/zig_probe.zig hermetic Zig 0.17 API probe (`zig test tools/zig_probe.zig`)

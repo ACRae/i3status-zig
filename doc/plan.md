@@ -80,6 +80,7 @@ From the i3status-rust gap review (see `doc/handover.md` for the full table):
 | D13 | Data sources: cpu/memory from `/proc/stat` and `/proc/meminfo`; sound via `wpctl`; net/SSID via `nmcli`, with timeouts and cached values; battery from `/sys/class/power_supply`; disk via `df -P -B1` (coreutils; std has no statvfs wrapper). The weather block is a placeholder for v1 (`lat`/`lon` are parsed but unused) until a data source is chosen. Battery and disk are disabled by default (not in the default block list) until configured. | `pactl`; `iw` + `/proc/net/wireless`; C PipeWire/Pulse/NetworkManager APIs; in-process weather HTTP. | No C deps, tools already on session PATH, caching prevents slow child tools from stalling output; weather data source deferred. |
 | D14 | Refresh model: single poll loop with per-block intervals and timeout = time to next deadline, plus a sway input-event subscription fd for keyboard updates. Defaults: cpu/memory/sound 1 s, net/time/keyboard 5 s, disk 10 s, battery 30 s, weather 300 s. | Fixed tick recomputing all blocks. | Deterministic, single-threaded output loop; keyboard reacts immediately to sway events. |
 | D15 | Native popup implementation: raw Wayland client over `$WAYLAND_DISPLAY` (wl_display/wl_registry/wl_compositor/wl_shm/wl_seat + zwlr_layer_shell_v1), wl_shm buffers via memfd + SCM_RIGHTS, keyboard interactivity exclusive for Esc/click-outside close. Shapes are hard-edged Cairo rectangles; text is rendered at runtime with Pango/Cairo using `JetBrainsMono Nerd Font 10.5`, RGB subpixel antialiasing, fractional glyph positions and single-paragraph layout matching swaybar. Build links system Pango/Cairo (pkg-config in Nix; Nix-store dev fallback for plain `zig build`). | Pre-rasterized bitmap atlas; GTK/gtk4-layer-shell; libwayland-client. | Matches bar font rendering; only Pango/Cairo linked (no GTK); raw Wayland subset kept minimal. |
+| D16 | Popup code organization: `src/popup/` hosts the generic layer-shell popup manager, shared Cairo canvas/palette, raw Wayland client and Pango text layer; `src/calendar/` owns the calendar widget state/math/rendering/input; `src/volume/` owns the volume widget state/wpctl commands/rendering/input. Widgets know nothing about Wayland buffers/events. | Single `popup.zig` monolith; per-widget Wayland clients. | Clear responsibility split; widgets are independently testable; shared host avoids duplicated protocol code. |
 
 ## Architecture (proposed)
 
@@ -94,9 +95,12 @@ src/blocks.zig      block model + implementations: cpu, memory, net, sound, keyb
 src/sway.zig        sway IPC client over $SWAYSOCK: GET_INPUTS, SUBSCRIBE ["input"],
                     GET_OUTPUTS, GET_TREE, RUN_COMMAND (for layout switch and popup placement)
 src/actions.zig     click dispatch: built-in actions, popup placement, external commands
-src/wayland.zig     minimal raw Wayland client (wl_shm, layer-shell, seat/pointer/keyboard)
-src/popup.zig       native calendar + vertical volume widget rendering/input
-src/text.zig        Pango/Cairo text rendering matching swaybar font options
+src/popup/manager.zig  generic layer-shell popup host (lifecycle, buffers, input, dispatch)
+src/popup/ui.zig       shared Rect/Rgb/Palette/Cairo Canvas
+src/popup/wayland.zig  minimal raw Wayland client (wl_shm, layer-shell, seat/pointer/keyboard)
+src/popup/text.zig     Pango/Cairo text rendering matching swaybar font options
+src/calendar/calendar.zig  calendar popup widget (date math, month grid, hit testing)
+src/volume/volume.zig      vertical volume popup widget (wpctl, slim rail, hit testing)
 build.zig(+.zon)    build; `zig build test` runs unit tests
 flake.nix           package (zigStdenv + zig.hook, ReleaseSafe) + devShell
 doc/                plan, milestones, protocols, handover, Zig 0.17 patterns

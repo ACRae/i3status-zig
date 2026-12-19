@@ -113,12 +113,15 @@ switches layout; no proxy script in `~/.config/sway/config`.
 
 Deliverables implemented and live-tested:
 
-* `src/wayland.zig`: minimal raw Wayland client (wl_display/registry/compositor/shm/seat,
+* `src/popup/wayland.zig`: minimal raw Wayland client (wl_display/registry/compositor/shm/seat,
   layer-shell, SCM_RIGHTS memfd buffers).
-* `src/popup.zig`: native calendar (month grid, today highlight, prev/next, title reset,
-  Monday start, Esc/click-outside/toggle close) and native vertical volume controller (slim
-  4px rail, rectangular knob, click/drag sets default sink via `wpctl`, unmutes, updates bar).
-* `src/text.zig`: runtime Pango/Cairo text rendering with swaybar's font description
+* `src/popup/manager.zig`: generic layer-shell popup host (surface lifecycle, shm buffers,
+  pointer/keyboard events, widget dispatch); `src/popup/ui.zig` shared Cairo canvas/palette.
+* `src/calendar/calendar.zig`: native calendar widget (date math, month grid, today highlight,
+  prev/next, title reset, Monday start, Esc/click-outside/toggle close).
+* `src/volume/volume.zig`: native vertical volume widget (slim 4px rail, rectangular knob,
+  click/drag sets default sink via `wpctl`, unmutes, updates bar).
+* `src/popup/text.zig`: runtime Pango/Cairo text rendering with swaybar's font description
   (`JetBrainsMono Nerd Font 10.5`) and options (SUBPIXEL RGB antialias, fractional glyph
   positions, single-paragraph layout); system Pango/Cairo linked via build.zig.
 * Hard-edged rectangles only (square corners, slim vertical rail). Default clicks: sound

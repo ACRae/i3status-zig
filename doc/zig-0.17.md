@@ -321,7 +321,7 @@ Formatters: `{s}` strings, `{d}` integers, `{t}` enum/error tag, `{x}` hex, `{f}
   layout names), parse into a caller-owned arena that outlives the returned slices.
 
 * **Linking Pango/Cairo without C headers**: declare the needed functions as `extern "c"`
-  in Zig (`src/text.zig`); in `build.zig` add library paths/rpaths for
+  in Zig (`src/popup/text.zig`); in `build.zig` add library paths/rpaths for
   `pangocairo-1.0`, `pango-1.0`, `cairo`, `gobject-2.0`, `glib-2.0`, link `c`, and use
   `linkSystemLibrary(..., .{ .use_pkg_config = .no, .search_strategy = .paths_first })`.
   Discover paths via `pkg-config --libs-only-L` when available, with a NixOS fallback that

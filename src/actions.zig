@@ -6,7 +6,7 @@ const Io = std.Io;
 const config = @import("config.zig");
 const protocol = @import("protocol.zig");
 const sway = @import("sway.zig");
-const popup = @import("popup.zig");
+const popup = @import("popup/manager.zig");
 
 pub const Outcome = struct {
     refresh_keyboard: bool = false,
@@ -139,14 +139,9 @@ fn makePopupRequest(
     center_local: ?f64,
 ) ?popup.Request {
     const output = focusedOutput(io, gpa, env) orelse return null;
-    const w: i32 = switch (kind) {
-        .calendar => popup.calendar_width,
-        .volume => popup.volume_width,
-    };
-    const h: i32 = switch (kind) {
-        .calendar => popup.calendar_height,
-        .volume => popup.volume_height,
-    };
+    const size = popup.widgetSize(kind);
+    const w = size.width;
+    const h = size.height;
     const pos = calendarPosition(
         center_local,
         output,
@@ -161,8 +156,6 @@ fn makePopupRequest(
         .kind = kind,
         .x = pos.x - output.x,
         .y = pos.y - output.y,
-        .width = w,
-        .height = h,
     };
 }
 

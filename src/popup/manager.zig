@@ -1,0 +1,494 @@
+//! Generic native Wayland layer-shell popup host.
+//!
+//! Owns the Wayland connection, shm buffers, layer-shell surface, pointer and
+//! keyboard handling and popup lifecycle. Calendar and volume widgets own their
+//! own state, rendering and hit-testing and are hosted through a tagged union.
+
+const std = @import("std");
+const Io = std.Io;
+const linux = std.os.linux;
+const config = @import("../config.zig");
+const wayland = @import("wayland.zig");
+const ui = @import("ui.zig");
+const calendar_widget = @import("../calendar/calendar.zig");
+const volume_widget = @import("../volume/volume.zig");
+
+pub const Kind = enum { calendar, volume };
+
+pub const Request = struct {
+    kind: Kind,
+    /// Output-local top-left position (layer-shell margin coordinates).
+    x: i32,
+    y: i32,
+};
+
+pub fn widgetSize(kind: Kind) struct { width: i32, height: i32 } {
+    return switch (kind) {
+        .calendar => .{ .width = calendar_widget.width, .height = calendar_widget.height },
+        .volume => .{ .width = volume_widget.width, .height = volume_widget.height },
+    };
+}
+
+const Widget = union(enum) {
+    calendar: calendar_widget.Widget,
+    volume: volume_widget.Widget,
+};
+
+const BufferSlot = struct {
+    buffer_id: u32 = 0,
+    offset: usize = 0,
+    in_use: bool = false,
+    released: bool = false,
+};
+
+fn closeRawFd(fd: std.posix.fd_t) void {
+    _ = linux.close(fd);
+}
+
+fn checkSys(rc: usize) !usize {
+    const signed: isize = @bitCast(rc);
+    if (signed < 0 and signed > -4096) return error.SyscallFailed;
+    return rc;
+}
+
+fn readFixed(bytes: []const u8) f64 {
+    const raw: i32 = @bitCast(std.mem.readInt(u32, bytes[0..4], .little));
+    return @as(f64, @floatFromInt(raw)) / 256.0;
+}
+
+pub const Manager = struct {
+    io: Io,
+    gpa: std.mem.Allocator,
+    env: *const std.process.Environ.Map,
+    cfg: *const config.Config,
+
+    display: ?wayland.Display = null,
+    active: bool = false,
+    kind: Kind = .calendar,
+    x: i32 = 0,
+    y: i32 = 0,
+    width: i32 = 0,
+    height: i32 = 0,
+    configured: bool = false,
+    surface_id: u32 = 0,
+    layer_surface_id: u32 = 0,
+
+    widget: ?Widget = null,
+
+    buffer_mem: ?[]align(std.heap.page_size_min) u8 = null,
+    slots: [2]BufferSlot = .{ .{}, .{} },
+    next_slot: usize = 0,
+    needs_redraw: bool = false,
+
+    pointer_x: i32 = 0,
+    pointer_y: i32 = 0,
+    keyboard_focused: bool = false,
+
+    pub fn init(io: Io, gpa: std.mem.Allocator, env: *const std.process.Environ.Map, cfg: *const config.Config) Manager {
+        return .{ .io = io, .gpa = gpa, .env = env, .cfg = cfg };
+    }
+
+    pub fn deinit(self: *Manager) void {
+        self.closePopup();
+    }
+
+    pub fn pollFd(self: *const Manager) ?std.posix.fd_t {
+        if (self.display) |d| {
+            if (!d.closed) return d.fd;
+        }
+        return null;
+    }
+
+    pub fn takeSoundDirty(self: *Manager) bool {
+        if (self.widget) |*w| {
+            switch (w.*) {
+                .volume => |*v| return v.takeSoundDirty(),
+                .calendar => {},
+            }
+        }
+        return false;
+    }
+
+    pub fn toggle(self: *Manager, req: Request) void {
+        if (self.active and self.kind == req.kind) {
+            self.closePopup();
+            return;
+        }
+        if (self.active) self.closePopup();
+        self.openPopup(req) catch self.closePopup();
+    }
+
+    fn openPopup(self: *Manager, req: Request) !void {
+        if (self.display == null) {
+            self.display = try wayland.Display.connect(self.gpa, self.io, self.env);
+        }
+        const size = widgetSize(req.kind);
+        self.kind = req.kind;
+        self.x = req.x;
+        self.y = req.y;
+        self.width = size.width;
+        self.height = size.height;
+        self.surface_id = 0;
+        self.layer_surface_id = 0;
+        self.configured = false;
+        self.keyboard_focused = false;
+        self.needs_redraw = false;
+        self.widget = switch (req.kind) {
+            .calendar => .{ .calendar = calendar_widget.Widget.init(self.io, self.gpa) },
+            .volume => .{ .volume = volume_widget.Widget.init(self.io, self.gpa) },
+        };
+
+        const d = &self.display.?;
+        const surface_id = try d.allocId(.surface);
+        var b = wayland.Builder.init(d.compositor_id, wayland.msg.compositor_create_surface);
+        try b.putU32(surface_id);
+        try d.send(b.finish(), null);
+
+        const layer_id = try d.allocId(.layer_surface);
+        b = wayland.Builder.init(d.layer_shell_id, wayland.msg.layer_shell_get_layer_surface);
+        try b.putU32(layer_id);
+        try b.putU32(surface_id);
+        try b.putU32(0); // compositor-chosen output; documented single/focused-output v1
+        try b.putU32(3); // overlay layer
+        try b.string("i3status-zig");
+        try d.send(b.finish(), null);
+
+        b = wayland.Builder.init(layer_id, wayland.msg.layer_surface_set_size);
+        try b.putU32(@intCast(size.width));
+        try b.putU32(@intCast(size.height));
+        try d.send(b.finish(), null);
+
+        b = wayland.Builder.init(layer_id, wayland.msg.layer_surface_set_anchor);
+        try b.putU32(5); // top | left
+        try d.send(b.finish(), null);
+
+        b = wayland.Builder.init(layer_id, wayland.msg.layer_surface_set_exclusive_zone);
+        try b.putI32(-1);
+        try d.send(b.finish(), null);
+
+        b = wayland.Builder.init(layer_id, wayland.msg.layer_surface_set_margin);
+        try b.putI32(req.y);
+        try b.putI32(0);
+        try b.putI32(0);
+        try b.putI32(req.x);
+        try d.send(b.finish(), null);
+
+        b = wayland.Builder.init(layer_id, wayland.msg.layer_surface_set_keyboard_interactivity);
+        try b.putU32(1); // exclusive
+        try d.send(b.finish(), null);
+
+        b = wayland.Builder.init(surface_id, wayland.msg.surface_commit);
+        try d.send(b.finish(), null);
+
+        self.surface_id = surface_id;
+        self.layer_surface_id = layer_id;
+        self.active = true;
+    }
+
+    fn closePopup(self: *Manager) void {
+        if (self.display) |*d| {
+            if (!d.closed) {
+                if (self.layer_surface_id != 0) {
+                    var b = wayland.Builder.init(self.layer_surface_id, wayland.msg.layer_surface_destroy);
+                    d.send(b.finish(), null) catch {};
+                }
+                if (self.surface_id != 0) {
+                    var b = wayland.Builder.init(self.surface_id, wayland.msg.surface_destroy);
+                    d.send(b.finish(), null) catch {};
+                }
+                for (self.slots) |slot| {
+                    if (slot.buffer_id != 0) {
+                        var b = wayland.Builder.init(slot.buffer_id, wayland.msg.buffer_destroy);
+                        d.send(b.finish(), null) catch {};
+                    }
+                }
+            }
+            d.deinit();
+            self.display = null;
+        }
+        self.active = false;
+        self.configured = false;
+        self.surface_id = 0;
+        self.layer_surface_id = 0;
+        self.slots = .{ .{}, .{} };
+        if (self.buffer_mem) |mem| {
+            std.posix.munmap(mem);
+            self.buffer_mem = null;
+        }
+        self.keyboard_focused = false;
+        self.needs_redraw = false;
+    }
+
+    fn fail(self: *Manager) void {
+        self.closePopup();
+    }
+
+    fn createBuffers(self: *Manager) !void {
+        const d = &self.display.?;
+        const stride: usize = @intCast(self.width * 4);
+        const buf_bytes: usize = stride * @as(usize, @intCast(self.height));
+        const total = buf_bytes * 2;
+
+        const fd = try std.posix.memfd_create("i3status-zig-popup", 0);
+        defer closeRawFd(fd);
+        _ = try checkSys(linux.ftruncate(fd, @intCast(total)));
+        const mem = try std.posix.mmap(
+            null,
+            total,
+            .{ .READ = true, .WRITE = true },
+            .{ .TYPE = .SHARED },
+            fd,
+            0,
+        );
+        errdefer std.posix.munmap(mem);
+
+        const pool_id = try d.allocId(.shm_pool);
+        var b = wayland.Builder.init(d.shm_id, wayland.msg.shm_create_pool);
+        try b.putU32(pool_id);
+        try b.putI32(@intCast(total));
+        try d.send(b.finish(), fd);
+
+        var i: usize = 0;
+        while (i < 2) : (i += 1) {
+            const buffer_id = try d.allocId(.buffer);
+            b = wayland.Builder.init(pool_id, wayland.msg.shm_pool_create_buffer);
+            try b.putU32(buffer_id);
+            try b.putI32(@intCast(i * buf_bytes));
+            try b.putI32(self.width);
+            try b.putI32(self.height);
+            try b.putI32(@intCast(stride));
+            try b.putU32(1); // WL_SHM_FORMAT_XRGB8888
+            try d.send(b.finish(), null);
+            self.slots[i] = .{
+                .buffer_id = buffer_id,
+                .offset = i * buf_bytes,
+                .in_use = false,
+                .released = false,
+            };
+        }
+        b = wayland.Builder.init(pool_id, wayland.msg.shm_pool_destroy);
+        try d.send(b.finish(), null);
+
+        self.buffer_mem = mem;
+        self.next_slot = 0;
+    }
+
+    fn draw(self: *Manager) void {
+        if (!self.active or !self.configured) return;
+        if (self.buffer_mem == null) {
+            self.createBuffers() catch {
+                self.fail();
+                return;
+            };
+        }
+        const mem = self.buffer_mem orelse return;
+        var slot_index: ?usize = null;
+        var i: usize = 0;
+        while (i < 2) : (i += 1) {
+            const idx = (self.next_slot + i) % 2;
+            if (!self.slots[idx].in_use or self.slots[idx].released) {
+                slot_index = idx;
+                break;
+            }
+        }
+        const idx = slot_index orelse {
+            self.needs_redraw = true;
+            return;
+        };
+        const slot = &self.slots[idx];
+        const ptr_bytes = mem.ptr + slot.offset;
+        const pixels: [*]u32 = @ptrCast(@alignCast(ptr_bytes));
+        var canvas = ui.Canvas.init(@ptrCast(pixels), self.width, self.height) catch {
+            self.fail();
+            return;
+        };
+        defer canvas.deinit();
+        const palette = ui.Palette.fromTheme(&self.cfg.theme);
+        if (self.widget) |*w| {
+            switch (w.*) {
+                .calendar => |*cal| cal.render(&canvas, palette),
+                .volume => |*vol| vol.render(&canvas, palette),
+            }
+        }
+
+        const d = &self.display.?;
+        var b = wayland.Builder.init(self.surface_id, wayland.msg.surface_attach);
+        b.putU32(slot.buffer_id) catch return;
+        b.putI32(0) catch return;
+        b.putI32(0) catch return;
+        d.send(b.finish(), null) catch return;
+
+        b = wayland.Builder.init(self.surface_id, wayland.msg.surface_damage);
+        b.putI32(0) catch return;
+        b.putI32(0) catch return;
+        b.putI32(self.width) catch return;
+        b.putI32(self.height) catch return;
+        d.send(b.finish(), null) catch return;
+
+        b = wayland.Builder.init(self.surface_id, wayland.msg.surface_commit);
+        d.send(b.finish(), null) catch return;
+
+        slot.in_use = true;
+        slot.released = false;
+        self.next_slot = (idx + 1) % 2;
+        self.needs_redraw = false;
+    }
+
+    fn handlePointerPress(self: *Manager) void {
+        var changed = false;
+        if (self.widget) |*w| {
+            switch (w.*) {
+                .calendar => |*cal| changed = cal.pointerPress(self.pointer_x, self.pointer_y),
+                .volume => |*vol| changed = vol.pointerPress(self.pointer_x, self.pointer_y),
+            }
+        }
+        if (changed) self.draw();
+    }
+
+    fn handlePointerRelease(self: *Manager) void {
+        if (self.widget) |*w| {
+            switch (w.*) {
+                .volume => |*vol| vol.pointerRelease(),
+                .calendar => {},
+            }
+        }
+    }
+
+    fn handlePointerLeave(self: *Manager) void {
+        if (self.widget) |*w| {
+            switch (w.*) {
+                .volume => |*vol| vol.pointerLeave(),
+                .calendar => {},
+            }
+        }
+    }
+
+    fn handleEvent(self: *Manager, ev: wayland.Event) !void {
+        const d = &(self.display orelse return);
+        if (ev.object_id == self.layer_surface_id) {
+            if (ev.opcode == wayland.msg.layer_surface_configure) {
+                if (ev.payload.len < 12) return;
+                const serial = std.mem.readInt(u32, ev.payload[0..4], .little);
+                const cw = std.mem.readInt(u32, ev.payload[4..8], .little);
+                const ch = std.mem.readInt(u32, ev.payload[8..12], .little);
+                var b = wayland.Builder.init(self.layer_surface_id, wayland.msg.layer_surface_ack_configure);
+                try b.putU32(serial);
+                try d.send(b.finish(), null);
+                if (cw > 0 and ch > 0) {
+                    self.width = @intCast(cw);
+                    self.height = @intCast(ch);
+                }
+                self.configured = true;
+                self.draw();
+            } else if (ev.opcode == wayland.msg.layer_surface_closed) {
+                self.closePopup();
+            }
+            return;
+        }
+        for (&self.slots) |*slot| {
+            if (slot.buffer_id != 0 and ev.object_id == slot.buffer_id) {
+                if (ev.opcode == wayland.msg.buffer_release) {
+                    slot.released = true;
+                    if (self.needs_redraw) self.draw();
+                }
+                return;
+            }
+        }
+        if (d.pointer_id != 0 and ev.object_id == d.pointer_id) {
+            switch (ev.opcode) {
+                wayland.msg.pointer_enter => {
+                    if (ev.payload.len < 16) return;
+                    const sx = readFixed(ev.payload[8..12]);
+                    const sy = readFixed(ev.payload[12..16]);
+                    self.pointer_x = @intFromFloat(@round(sx));
+                    self.pointer_y = @intFromFloat(@round(sy));
+                },
+                wayland.msg.pointer_motion => {
+                    if (ev.payload.len < 12) return;
+                    const sx = readFixed(ev.payload[4..8]);
+                    const sy = readFixed(ev.payload[8..12]);
+                    self.pointer_x = @intFromFloat(@round(sx));
+                    self.pointer_y = @intFromFloat(@round(sy));
+                    var changed = false;
+                    if (self.widget) |*w| {
+                        switch (w.*) {
+                            .volume => |*vol| changed = vol.pointerMotion(self.pointer_x, self.pointer_y),
+                            .calendar => {},
+                        }
+                    }
+                    if (changed) self.draw();
+                },
+                wayland.msg.pointer_leave => self.handlePointerLeave(),
+                wayland.msg.pointer_button => {
+                    if (ev.payload.len < 16) return;
+                    const button = std.mem.readInt(u32, ev.payload[8..12], .little);
+                    const state = std.mem.readInt(u32, ev.payload[12..16], .little);
+                    if (button != 272) return; // BTN_LEFT
+                    if (state == 1) {
+                        self.handlePointerPress();
+                    } else {
+                        self.handlePointerRelease();
+                    }
+                },
+                else => {},
+            }
+            return;
+        }
+        if (d.keyboard_id != 0 and ev.object_id == d.keyboard_id) {
+            switch (ev.opcode) {
+                wayland.msg.keyboard_enter => self.keyboard_focused = true,
+                wayland.msg.keyboard_leave => {
+                    if (self.keyboard_focused and self.active) self.closePopup();
+                    self.keyboard_focused = false;
+                },
+                wayland.msg.keyboard_key => {
+                    if (ev.payload.len < 16) return;
+                    const key = std.mem.readInt(u32, ev.payload[8..12], .little);
+                    const state = std.mem.readInt(u32, ev.payload[12..16], .little);
+                    if (state != 1) return;
+                    if (key == 1 or key == 9) { // KEY_ESC (evdev and xkb-offset variants)
+                        self.closePopup();
+                        return;
+                    }
+                    var changed = false;
+                    if (self.widget) |*w| {
+                        switch (w.*) {
+                            .calendar => |*cal| changed = cal.key(key),
+                            .volume => {},
+                        }
+                    }
+                    if (changed) self.draw();
+                },
+                else => {},
+            }
+            return;
+        }
+    }
+
+    pub fn handleEvents(self: *Manager) void {
+        if (self.display == null) return;
+        while (self.display != null) {
+            if (self.display) |*d| {
+                const ev = d.nextEvent() catch {
+                    self.fail();
+                    return;
+                };
+                if (ev == null) return;
+                self.handleEvent(ev.?) catch {
+                    self.fail();
+                    return;
+                };
+            }
+        }
+    }
+
+    /// Blocks until the popup is closed (used by the `--calendar` keybind helper).
+    pub fn runUntilClosed(self: *Manager) void {
+        while (self.active) {
+            const fd = self.pollFd() orelse break;
+            var fds = [_]std.posix.pollfd{.{ .fd = fd, .events = std.posix.POLL.IN, .revents = 0 }};
+            _ = std.posix.poll(&fds, 500) catch break;
+            self.handleEvents();
+        }
+    }
+};

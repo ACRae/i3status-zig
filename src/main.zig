@@ -7,7 +7,7 @@ const protocol = @import("protocol.zig");
 const blocks = @import("blocks.zig");
 const actions = @import("actions.zig");
 const sway = @import("sway.zig");
-const popup = @import("popup.zig");
+const popup = @import("popup/manager.zig");
 
 pub const version = "0.0.1";
 
@@ -349,6 +349,9 @@ test {
     _ = @import("sway.zig");
     _ = @import("blocks.zig");
     _ = @import("actions.zig");
-    _ = @import("wayland.zig");
-    _ = @import("popup.zig");
+    _ = @import("popup/manager.zig");
+    _ = @import("popup/wayland.zig");
+    _ = @import("popup/ui.zig");
+    _ = @import("calendar/calendar.zig");
+    _ = @import("volume/volume.zig");
 }
