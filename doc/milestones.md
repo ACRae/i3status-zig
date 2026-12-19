@@ -1,0 +1,129 @@
+# Milestones
+
+Each milestone ends with a visible check on the development machine (NixOS + sway + swaybar).
+Status is updated as milestones complete.
+
+Working rules: every std API is verified against the installed std source or a probe before it
+is used; `doc/zig-0.17.md` records the verified patterns, `tools/zig_probe.zig` is runnable with
+`zig test tools/zig_probe.zig`; `zig fmt --check` passes on touched files before a commit.
+Development uses the fast Debug path (`zig build`, `zig build test`); `nix build .` and
+release-mode builds are release checkpoints only (end of M5 / before tagging), not part of the
+day-to-day loop.
+
+| Milestone | Deliverable | Acceptance check | Status |
+|---|---|---|---|
+| M0 | Repo scaffold and handover docs | `zig build`, `zig build test`, probe pass; docs/plan/handover present | **done** |
+| M1 | i3bar protocol loop | swaybar shows blocks from i3status-zig; updates stream correctly; clicks arrive on stdin | planned |
+| M2 | Keyboard-layout block (sway IPC) | PT/US code follows `xkb_layout`/active layout without `sway-kb-label`; click switches layout | planned |
+| M3 | Core blocks and theme parity | cpu, memory, net, sound, time with Catppuccin/Nerd Font look matching current bar | planned |
+| M4 | Fixed widths, click geometry, calendar | No layout shift on mute/CPU 100%; `calendar` anchored from native click geometry; proxy removed | planned |
+| M5 | Polish, packaging, release | CLI/config/errors, live bar check, `nix build` clean, README/docs, tag | planned |
+
+## M0 — Repo scaffold and handover docs (done)
+
+* `git init`, Zig 0.17 scaffold (`build.zig`, `build.zig.zon`, `src/main.zig` stub).
+* `flake.nix` package/dev shell (same pattern as zingthingtray), `LICENSE` MIT, `.gitignore`,
+  `README.md`.
+* `AGENTS.md`, `doc/plan.md`, `doc/milestones.md`, `doc/protocols.md`, `doc/handover.md`,
+  `doc/README.md`, plus copied/verified `doc/zig-0.17.md` and `tools/zig_probe.zig`.
+* Handover captures the i3status-rust gap table, current swaybar config/blocks, helper scripts,
+  swaybar protocol facts and open questions to settle before coding.
+
+## M1 — i3bar protocol loop
+
+Deliverables:
+
+* `src/protocol.zig`: i3bar header emission, infinite status array framing (`[` first,
+  `,\n` before subsequent statuses, no closing `]`), block struct with the fields in
+  `doc/protocols.md` (`full_text`, `name`, `instance`, `color`, `background`, `min_width`,
+  `align`, `separator`, `separator_block_width`, `urgent`, `markup`), JSON string escaping.
+* stdin click-event reader: tolerate `[\n`, optional leading `,`, parse object
+  (`name`, `instance`, `button`, `event`, `x`, `y`, `relative_x`, `relative_y`, `width`,
+  `height`, `scale`); ignore malformed lines.
+* Single-threaded poll loop (stdin fd + timer); first status with a minimal `time` block
+  (format `%a %d/%m %R`, 5 s refresh, name `time`) and a placeholder block to test click
+  parsing.
+* `--version`/`--help`; SIGTERM/SIGINT clean exit; EOF exits.
+* Tests: header/framing, escaping, click-event parsing, time formatting.
+
+Acceptance: replace `status_command` temporarily with `i3status-zig` in a test bar or
+`swaymsg reload`; time block renders and ticks every 5 s; clicking a named block prints/acts on
+the click event; swaybar never shows `[invalid i3bar json]` / `[failed to parse i3bar json]`.
+
+## M2 — Keyboard-layout block (sway IPC)
+
+Deliverables:
+
+* `src/sway.zig`: raw sway IPC over `$SWAYSOCK` (`GET_INPUTS`, `SUBSCRIBE ["input"]`,
+  `RUN_COMMAND`; `GET_OUTPUTS`/`GET_TREE` for M4); message framing (magic `i3-ipc`, lengths,
+  types), JSON decoding; reconnect if sway restarts.
+* Keyboard-layout block: read `xkb_layout` codes from sway config (first keyboard input
+  block); fallback to a small mapping from `xkb_layout_names`; track active index via
+  `GET_INPUTS` and `input` events; emit uppercase code (PT/US); click → `RUN_COMMAND
+  "input type:keyboard xkb_switch_layout next"`.
+* Tests: IPC framing encode/decode, layout code selection from config + index, fallback
+  mapping; hermetic (fake payloads, no real socket).
+
+Acceptance: PT/US shows active layout; switching via `$mod+Space` updates the block without a
+custom persistent script; clicking the block switches layout; `sway-kb-label` can be removed.
+
+## M3 — Core blocks and theme parity
+
+Deliverables:
+
+* `src/config.zig`: configuration file (format decided in M1/M3; see D4) for blocks, theme
+  colors, icons, intervals, click commands, fixed widths.
+* Blocks with parity for the current bar: cpu (20/60/90 thresholds, `foot -e btop` click),
+  memory, net (`wlp7s0`, icon + SSID, `wifi-menu` click), sound (volume/mute, `pavucontrol`
+  click), time (`%a %d/%m %R`), keyboard layout; custom block if cheap.
+* Theme: Catppuccin Mocha colors, Nerd Font `awesome4` glyphs, transparent idle background,
+  state backgrounds info/good/warning/critical with dark foreground, separator disabled.
+* Data sources chosen and documented (proc/sysfs vs child tools; timeouts/caching).
+* Tests: block text/format/state mapping from synthetic inputs; config parsing.
+
+Acceptance: bar looks like the current i3status-rust bar (same order, glyphs, colors,
+formats, clicks); no jq/swaymsg subprocess in keyboard layout; existing click scripts
+(btop, pavucontrol, wifi-menu) work.
+
+## M4 — Fixed widths, click geometry, calendar
+
+Deliverables:
+
+* Per-block `min_width`/`align` in config; calibrated defaults so CPU (e.g. `12%` → `100%`),
+  sound (muted vs unmuted icons), memory and layout don't shift the bar; decide the muted-icon
+  width handling (consistent glyph padding or adjacent fixed sub-blocks).
+* Generic click-action env contract: `I3S_BLOCK_NAME`, `I3S_INSTANCE`, `I3S_BUTTON`,
+  `I3S_EVENT`, `I3S_X`, `I3S_Y`, `I3S_RELATIVE_X`, `I3S_RELATIVE_Y`, `I3S_WIDTH`,
+  `I3S_HEIGHT`, `I3S_SCALE`, `I3S_CENTER_X` (or similar; documented); spawn external commands
+  detached/reaped without blocking the output loop.
+* Built-in calendar action: toggle gsimplecal, compute popup position from click geometry +
+  `GET_OUTPUTS`/`GET_TREE`, `RUN_COMMAND move absolute position`; clamp to output; fallback
+  right-aligned for keybind invocation; document single/multi-output behaviour. Remove
+  `i3status-rs-proxy` and the `calendar-geom` file from the live setup.
+* Tests: geometry math/clamping, action env construction, click dispatch by name/button.
+
+Acceptance: no block moves when mute toggles or CPU hits 100%; clicking the time block opens
+gsimplecal centred under it and clicking elsewhere closes it; clicking the keyboard block
+switches layout; no proxy script in `~/.config/sway/config`.
+
+## M5 — Polish, packaging, release
+
+Deliverables:
+
+* `--help`/`--version`, config validation errors, graceful SIGTERM/SIGINT/EOF, stderr logging
+  with `--log-level`.
+* Live check as `status_command i3status-zig` under sway; remove `i3status-rs-proxy` /
+  `sway-kb-label` / i3status-rust config references; README with NixOS/sway usage, config
+  reference and bar setup.
+* `nix build .` release checkpoint; version sync; changelog; tag release.
+* Optional: NixOS/home-manager module, CI workflow (not chosen earlier; only if requested).
+
+Acceptance: `nix build` clean; full bar session works from the Nix package; docs match the
+code; tag v0.1.0 published.
+
+## Deferred work / TODO
+
+* Multi-output calendar anchoring (click event lacks output id; need a strategy).
+* In-process Wayland calendar popup (separate project; gsimplecal is the v1 answer).
+* Exact centred clock (swaybar limitation; only possible with a swaybar patch or spacer hack).
+* Battery/disk/weather blocks (not in current bar; add only if requested).
