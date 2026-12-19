@@ -350,11 +350,17 @@ pub fn main(init: std.process.Init) !void {
             }
         }
 
-        popups.tick(nowMs(io));
+        const popup_now = nowMs(io);
+        popups.tick(popup_now);
 
         if (popups.takeSoundDirty()) {
             for (states) |*state| {
-                if (state.cfg.kind == .sound) state.next_due_ms = now;
+                if (state.cfg.kind == .sound) state.next_due_ms = popup_now;
+            }
+        }
+        if (popups.takeRemovableDirty()) {
+            for (states) |*state| {
+                if (state.cfg.kind == .removable) state.next_due_ms = popup_now;
             }
         }
 
@@ -410,4 +416,5 @@ test {
     _ = @import("widgets/disk.zig");
     _ = @import("widgets/battery.zig");
     _ = @import("widgets/wifi.zig");
+    _ = @import("widgets/removable.zig");
 }

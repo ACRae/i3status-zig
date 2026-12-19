@@ -77,13 +77,16 @@ optional `.battery = "name"` pins one sysfs device; UPower entries also act as a
 sysfs device transiently misses a scan; bar shows the worst/lowest device and left click lists
 all devices with name, level/percent and status), and
 `weather` (HTTP API configured with URL/credentials/headers/locations/JSON `value_path`;
-renders a placeholder until an API URL, value path and location are configured).
+renders a placeholder until an API URL, value path and location are configured), and
+`removable` (USB/SD/MMC storage: hidden unless a physical removable device with media is
+attached, shows icon + physical device count; left click opens the mount/unmount popup).
 
 Data sources: `/proc/stat` and `/proc/meminfo` for cpu/memory, `wpctl` for sound, `nmcli` for
 net (`nmcli`/`wpctl` calls have timeouts and cached fallbacks), `/sys/class/power_supply` for
 battery (`capacity` or `capacity_level`), `df -P -B1` for disk and the disk popup (devices are
-deduplicated; bind mounts such as `/nix/store` are skipped), `curl` for configured weather
-APIs, and direct sway IPC (`$SWAYSOCK`) for keyboard layout, input events, outputs/tree and
+deduplicated; bind mounts such as `/nix/store` are skipped), `lsblk` for removable-device
+detection with `udisksctl` for mount/unmount/power-off, `curl` for configured weather APIs,
+and direct sway IPC (`$SWAYSOCK`) for keyboard layout, input events, outputs/tree and
 commands. Native popup text is rendered at runtime with Pango/Cairo
 using the bar font (`JetBrainsMono Nerd Font 10.5`) and swaybar's font options (RGB subpixel
 antialiasing, fractional glyph positions, single-paragraph layout).
@@ -131,6 +134,7 @@ All fields are optional; missing fields use the defaults below.
         .disk = .{ .width = 480, .row_height = 28, .margin = 10, .bar_height = 8 },
         .battery = .{ .width = 480, .row_height = 28, .margin = 10 },
         .wifi = .{ .width = 392, .row_height = 24, .margin = 8, .max_rows = 8, .refresh_interval_ms = 1000, .rescan_interval_ms = 10000 },
+        .removable = .{ .width = 560, .row_height = 28, .margin = 10, .max_rows = 8, .status_height = 22, .button_width = 84, .refresh_interval_ms = 1000 },
     },
     .blocks = .{
         .{
@@ -164,6 +168,7 @@ All fields are optional; missing fields use the defaults below.
         // Optional, off by default:
         // .{ .kind = .disk, .mount = "/", .clicks = .{ .{ .button = 1, .action = .{ .widget = .disk } } } },
         // .{ .kind = .battery, .clicks = .{ .{ .button = 1, .action = .{ .widget = .battery } } } },
+        // .{ .kind = .removable, .clicks = .{ .{ .button = 1, .action = .{ .widget = .removable } } } },
         // .{
         //     .kind = .weather,
         //     .api_url = "https://api.example/weather?lat={lat}&lon={lon}&key={api_key}",
@@ -189,8 +194,9 @@ geometry, `week_start = .monday` or `.sunday`), `volume` (`sink` — null uses t
 block's `sink` or `@DEFAULT_AUDIO_SINK@` — plus width, height, slim rail and knob geometry),
 `disk` (width, row_height, margin, bar_height, name_gap, numbers_gap) for the all-disks
 usage popup, `battery` (width, row_height, margin, name_gap, value_gap) for the all-batteries popup,
-and `wifi` (width, row_height, margin, max_rows, refresh_interval_ms, rescan_interval_ms,
-prompt, scanning_label) for the Wi-Fi widget.
+`wifi` (width, row_height, margin, max_rows, refresh_interval_ms, rescan_interval_ms,
+prompt, scanning_label) for the Wi-Fi widget, and `removable` (width, row_height, margin,
+max_rows, status_height, button_width, refresh_interval_ms) for the removable-storage popup.
 
 Per-block fields: `kind`, `name`, `instance`, `interval_ms`, `icon`, `icon_width`,
 `value_width`, `min_width`, `text_align` (`.left`/`.center`/`.right`; emitted as the i3bar
@@ -206,15 +212,15 @@ Click actions: each click entry has `button` (X11 button number: 1 left, 2 middl
 4–7 wheel, 8/9 side/extra; `0` matches any button), and either `cmd` (run via `/bin/sh -c`
 with the geometry env vars below) or `action` (`.{ .widget = .volume }`,
 `.{ .widget = .calendar }`, `.{ .widget = .disk }`, `.{ .widget = .battery }`,
-`.{ .widget = .wifi }` or `.layout_next`). Custom `cmd` scripts work for any matching button
+`.{ .widget = .wifi }`, `.{ .widget = .removable }` or `.layout_next`). Custom `cmd` scripts work for any matching button
 on normal and centered blocks. External commands are spawned detached and reaped off the
 output loop, and are single-instance per command string: while a command is still running,
 clicking its action again does nothing (implemented with an advisory `flock` lock in
 `$XDG_RUNTIME_DIR`). Closing the command releases the lock for the next click.
 Default mapping: net left-click opens the native Wi-Fi widget, time left-click opens the
 native calendar, sound left-click opens the native volume widget, sound right-click opens
-`pavucontrol`, and keyboard left-click switches layout. Disk and battery left-click actions
-open their native popups when those optional blocks are configured.
+`pavucontrol`, and keyboard left-click switches layout. Disk, battery and removable-storage
+left-click actions open their native popups when those optional blocks are configured.
 
 ### Click environment variables
 
@@ -249,6 +255,20 @@ level or percent in the middle-right, and raw status (`Discharging`, `Charging`,
 the right. The bar block itself shows the worst/lowest battery using icon + level/percent and
 state colors.
 
+### Removable storage widget (`.{ .widget = .removable }`)
+
+The removable block detects USB/SD/MMC devices via `lsblk`. It is hidden when no physical
+removable device with media is present; otherwise it shows an icon plus the number of
+physical devices (not partitions). Left click opens a native popup anchored under the block.
+The popup groups partitions under their physical device as a tree (`├─`/`└─`), showing label,
+size/filesystem, mountpoint (or `Unmounted`), and a single `Mount`/`Unmount` button per
+physical device. `Mount` mounts all unmounted mountable partitions of that device; `Unmount`
+unmounts all mounted partitions of the device and then powers off the parent disk with
+`udisksctl power-off`. If any unmount fails (e.g. busy), the device is not powered off and the
+error appears in the popup status line. Wheel scrolling moves through entries beyond
+`max_rows`. Requires `lsblk` and `udisksctl` (udisks2). Popup rows without a button are
+informational; only device buttons highlight on hover.
+
 ### Wi-Fi widget (`.{ .widget = .wifi }`)
 
 Left click on the network block opens a native Wi-Fi list anchored under it. It auto-refreshes
@@ -264,9 +284,10 @@ compositor's xkb keymap/layout via xkbcommon.
 ### Hover feedback
 
 Hover highlighting is limited to interactive widgets/items: calendar prev/next buttons and
-title (click resets to today), volume rail + knob (click/drag), and Wi-Fi network rows
-(click connects). Non-interactive areas do not highlight: calendar day cells, disk and battery
-rows, and the Wi-Fi input/status line. The status bar blocks themselves cannot receive hover
+title (click resets to today), volume rail + knob (click/drag), Wi-Fi network rows (click
+connects), and the single Mount/Unmount button on each removable-device header. Non-interactive
+areas do not highlight: calendar day cells, disk/battery/removable partition rows, and the
+Wi-Fi input/status line. The status bar blocks themselves cannot receive hover
 events — swaybar/i3bar only forwards click events, not pointer motion.
 
 Native surfaces also set their cursor explicitly with `wp_cursor_shape_manager_v1`: the
@@ -292,8 +313,8 @@ to the network list).
 * **Volume** (sound left-click): vertical slim rail with a rectangular handler/knob;
   click/drag sets the default PipeWire sink volume via `wpctl set-volume`, updates the bar
   immediately, and unmutes when dragged. Sound right-click still runs `pavucontrol`.
-* **Disk**, **battery** and **Wi-Fi**: see the dedicated sections above; each anchors under
-  the clicked block and clamps to the focused output.
+* **Disk**, **battery**, **Wi-Fi** and **removable storage**: see the dedicated sections
+  above; each anchors under the clicked block and clamps to the focused output.
 
 Popup placement is anchored under the clicked logical block (for split icon/value blocks such
 as sound, the whole block is used rather than just the clicked half) and clamped to the

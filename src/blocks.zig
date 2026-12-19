@@ -42,6 +42,7 @@ pub const BlockState = struct {
     have_cpu: bool = false,
     net_cached: [128]u8 = undefined,
     net_cached_len: usize = 0,
+    hidden: bool = false,
 
     pub fn init(cfg: *const config.BlockConfig) BlockState {
         var s = BlockState{
@@ -96,6 +97,7 @@ pub const BlockState = struct {
     /// Appends one or two protocol blocks (split icon/value slots when the block
     /// has an icon and splitting is enabled).
     pub fn appendBlocks(self: *BlockState, out: []protocol.Block, n: *usize, theme: *const config.Theme) void {
+        if (self.hidden) return;
         const c = self.colors(theme);
         const split = self.cfg.split orelse (self.icon_len > 0);
         const instance = self.cfg.instance;
@@ -164,6 +166,7 @@ pub const BlockState = struct {
             .time => self.refreshTime(io, gpa),
             .battery => self.refreshBattery(io, gpa),
             .disk => self.refreshDisk(io, gpa),
+            .removable => self.refreshRemovable(io, gpa),
             .weather => self.refreshWeather(io, gpa),
         }
     }
@@ -335,6 +338,19 @@ pub const BlockState = struct {
         const pct = parseDfPercent(out) orelse return;
         self.setValueFmt("{d}%", .{pct});
         self.state = stateAtLeast(@floatFromInt(pct), config.effectiveInfo(self.cfg), config.effectiveWarning(self.cfg), config.effectiveCritical(self.cfg));
+    }
+
+    fn refreshRemovable(self: *BlockState, io: Io, gpa: std.mem.Allocator) void {
+        self.setStaticIcon();
+        const list = scanRemovable(io, gpa);
+        if (list.physical_count == 0) {
+            self.hidden = true;
+            self.value_len = 0;
+            return;
+        }
+        self.hidden = false;
+        self.setValueFmt("{d}", .{list.physical_count});
+        self.state = .idle;
     }
 
     fn refreshWeather(self: *BlockState, io: Io, gpa: std.mem.Allocator) void {
@@ -532,7 +548,13 @@ pub fn formatBytes(bytes: u64, out: []u8) []const u8 {
     if (bytes >= gib) {
         return std.mem.print(out, "{d}GiB", .{bytes / gib}) catch "?";
     }
-    return std.mem.print(out, "{d}MiB", .{bytes / mib}) catch "?";
+    if (bytes >= mib) {
+        return std.mem.print(out, "{d}MiB", .{bytes / mib}) catch "?";
+    }
+    if (bytes >= 1024) {
+        return std.mem.print(out, "{d}KiB", .{bytes / 1024}) catch "?";
+    }
+    return std.mem.print(out, "{d}B", .{bytes}) catch "?";
 }
 
 // --- sound ------------------------------------------------------------------------
@@ -655,6 +677,241 @@ pub fn parseDf(text: []const u8) ?DiskInfo {
 
 pub fn parseDfPercent(text: []const u8) ?u8 {
     return if (parseDf(text)) |info| info.percent else null;
+}
+
+// --- removable storage -------------------------------------------------------------
+
+pub const max_removable_entries = 24;
+
+pub const RemovableEntry = struct {
+    dev_buf: [64]u8 = undefined,
+    dev_len: usize = 0,
+    parent_buf: [64]u8 = undefined,
+    parent_len: usize = 0,
+    disk_buf: [128]u8 = undefined,
+    disk_len: usize = 0,
+    name_buf: [128]u8 = undefined,
+    name_len: usize = 0,
+    fstype_buf: [24]u8 = undefined,
+    fstype_len: usize = 0,
+    mount_buf: [256]u8 = undefined,
+    mount_len: usize = 0,
+    size: u64 = 0,
+    mounted: bool = false,
+    is_partition: bool = false,
+
+    pub fn dev(self: *const RemovableEntry) []const u8 {
+        return self.dev_buf[0..self.dev_len];
+    }
+    pub fn parent(self: *const RemovableEntry) []const u8 {
+        return self.parent_buf[0..self.parent_len];
+    }
+    pub fn diskName(self: *const RemovableEntry) []const u8 {
+        return self.disk_buf[0..self.disk_len];
+    }
+    pub fn name(self: *const RemovableEntry) []const u8 {
+        return self.name_buf[0..self.name_len];
+    }
+    pub fn fstype(self: *const RemovableEntry) []const u8 {
+        return self.fstype_buf[0..self.fstype_len];
+    }
+    pub fn mountPoint(self: *const RemovableEntry) []const u8 {
+        return self.mount_buf[0..self.mount_len];
+    }
+};
+
+pub const RemovableList = struct {
+    entries: [max_removable_entries]RemovableEntry = undefined,
+    count: usize = 0,
+    physical_count: usize = 0,
+};
+
+fn jsonString(obj: std.json.ObjectMap, name: []const u8) ?[]const u8 {
+    const v = obj.get(name) orelse return null;
+    return if (v == .string) v.string else null;
+}
+
+fn jsonBool(obj: std.json.ObjectMap, name: []const u8) ?bool {
+    const v = obj.get(name) orelse return null;
+    return if (v == .bool) v.bool else null;
+}
+
+fn jsonU64(obj: std.json.ObjectMap, name: []const u8) ?u64 {
+    const v = obj.get(name) orelse return null;
+    if (v == .integer) {
+        if (v.integer <= 0) return null;
+        return @intCast(v.integer);
+    }
+    if (v == .float) {
+        if (v.float <= 0) return null;
+        return @intFromFloat(v.float);
+    }
+    return null;
+}
+
+fn trimmedOrNull(value: ?[]const u8) ?[]const u8 {
+    const v = value orelse return null;
+    const t = std.mem.trim(u8, v, " \t\r\n");
+    return if (t.len > 0) t else null;
+}
+
+fn jsonMountpoint(obj: std.json.ObjectMap) ?[]const u8 {
+    const v = obj.get("mountpoints") orelse return null;
+    if (v != .array) return null;
+    for (v.array.items) |item| {
+        if (item != .string) continue;
+        const t = std.mem.trim(u8, item.string, " \t\r\n");
+        if (t.len > 0) return t;
+    }
+    return null;
+}
+
+fn copyInto(buf: []u8, len: *usize, text: []const u8) void {
+    const n = @min(text.len, buf.len);
+    @memcpy(buf[0..n], text[0..n]);
+    len.* = n;
+}
+
+fn appendRemovableEntry(
+    list: *RemovableList,
+    dev: []const u8,
+    parent: []const u8,
+    disk_name: []const u8,
+    name: []const u8,
+    fstype: []const u8,
+    mountpoint: ?[]const u8,
+    size: u64,
+    is_partition: bool,
+) void {
+    if (list.count >= max_removable_entries) return;
+    var e: RemovableEntry = .{
+        .size = size,
+        .mounted = mountpoint != null,
+        .is_partition = is_partition,
+    };
+    copyInto(&e.dev_buf, &e.dev_len, dev);
+    copyInto(&e.parent_buf, &e.parent_len, parent);
+    copyInto(&e.disk_buf, &e.disk_len, disk_name);
+    copyInto(&e.name_buf, &e.name_len, name);
+    copyInto(&e.fstype_buf, &e.fstype_len, fstype);
+    if (mountpoint) |mp| copyInto(&e.mount_buf, &e.mount_len, mp);
+    list.entries[list.count] = e;
+    list.count += 1;
+}
+
+fn wholeDiskName(label: ?[]const u8, model: ?[]const u8, vendor: ?[]const u8, fallback: []const u8, buf: []u8) []const u8 {
+    if (label) |l| return l;
+    if (model) |m| {
+        if (vendor) |v| {
+            return std.mem.print(buf, "{s} {s}", .{ v, m }) catch m;
+        }
+        return m;
+    }
+    return fallback;
+}
+
+fn diskDisplayName(model: ?[]const u8, vendor: ?[]const u8, fallback: []const u8, buf: []u8) []const u8 {
+    if (model) |m| {
+        if (vendor) |v| {
+            return std.mem.print(buf, "{s} {s}", .{ v, m }) catch m;
+        }
+        return m;
+    }
+    if (vendor) |v| return v;
+    return fallback;
+}
+
+pub fn parseRemovableList(gpa: std.mem.Allocator, json_text: []const u8) RemovableList {
+    var out: RemovableList = .{};
+    var parsed = std.json.parseFromSlice(std.json.Value, gpa, json_text, .{}) catch return out;
+    defer parsed.deinit();
+    if (parsed.value != .object) return out;
+    const devices_val = parsed.value.object.get("blockdevices") orelse return out;
+    if (devices_val != .array) return out;
+
+    for (devices_val.array.items) |dev_val| {
+        if (dev_val != .object) continue;
+        const obj = dev_val.object;
+        const typ = jsonString(obj, "type") orelse continue;
+        if (!std.mem.eql(u8, typ, "disk")) continue;
+
+        const rm = jsonBool(obj, "rm") orelse false;
+        const hotplug = jsonBool(obj, "hotplug") orelse false;
+        const tran = trimmedOrNull(jsonString(obj, "tran")) orelse "";
+        const removable = rm or hotplug or
+            std.mem.eql(u8, tran, "usb") or std.mem.eql(u8, tran, "mmc");
+        if (!removable) continue;
+
+        const size = jsonU64(obj, "size") orelse continue;
+        const disk_path = trimmedOrNull(jsonString(obj, "path")) orelse continue;
+        const disk_name = trimmedOrNull(jsonString(obj, "name")) orelse disk_path;
+        const disk_fstype = trimmedOrNull(jsonString(obj, "fstype"));
+        const model = trimmedOrNull(jsonString(obj, "model"));
+        const vendor = trimmedOrNull(jsonString(obj, "vendor"));
+        var disk_display_buf: [160]u8 = undefined;
+        const disk_display = diskDisplayName(model, vendor, disk_name, &disk_display_buf);
+
+        var added = false;
+        if (obj.get("children")) |children_val| {
+            if (children_val == .array) {
+                for (children_val.array.items) |child_val| {
+                    if (child_val != .object) continue;
+                    const child = child_val.object;
+                    const ctyp = jsonString(child, "type") orelse continue;
+                    if (!std.mem.eql(u8, ctyp, "part")) continue;
+                    const csize = jsonU64(child, "size") orelse continue;
+                    const cpath = trimmedOrNull(jsonString(child, "path")) orelse continue;
+                    const cname = trimmedOrNull(jsonString(child, "name")) orelse cpath;
+                    const clabel = trimmedOrNull(jsonString(child, "label"));
+                    const cfstype = trimmedOrNull(jsonString(child, "fstype")) orelse "";
+                    const cmount = jsonMountpoint(child);
+                    appendRemovableEntry(
+                        &out,
+                        cpath,
+                        disk_path,
+                        disk_display,
+                        if (clabel) |l| l else cname,
+                        cfstype,
+                        cmount,
+                        csize,
+                        true,
+                    );
+                    added = true;
+                }
+            }
+        }
+
+        if (!added) {
+            if (disk_fstype) |fs| {
+                var name_buf: [160]u8 = undefined;
+                const name = wholeDiskName(trimmedOrNull(jsonString(obj, "label")), model, vendor, disk_name, &name_buf);
+                appendRemovableEntry(
+                    &out,
+                    disk_path,
+                    disk_path,
+                    disk_display,
+                    name,
+                    fs,
+                    jsonMountpoint(obj),
+                    size,
+                    false,
+                );
+                added = true;
+            }
+        }
+
+        if (added) out.physical_count += 1;
+    }
+    return out;
+}
+
+pub fn scanRemovable(io: Io, gpa: std.mem.Allocator) RemovableList {
+    const out = runCmd(gpa, io, &.{
+        "lsblk",                                                                     "-J", "-b", "-o",
+        "PATH,TYPE,SIZE,FSTYPE,LABEL,MOUNTPOINTS,RM,HOTPLUG,TRAN,MODEL,VENDOR,NAME",
+    }, 1000) catch return .{};
+    defer gpa.free(out);
+    return parseRemovableList(gpa, out);
 }
 
 // --- battery ----------------------------------------------------------------------
@@ -1514,4 +1771,38 @@ test "UPower BlueZ battery parsing and sysfs fallback" {
     parseUpowerBatteries(&with_sysfs, sample);
     try std.testing.expectEqual(@as(usize, 2), with_sysfs.count);
     try std.testing.expectEqualStrings("Keychron B6 Pro", with_sysfs.devices[1].name());
+}
+
+test "removable lsblk filtering: physical count, partitions, empty reader and optical" {
+    const gpa = std.testing.allocator;
+    const json =
+        \\{"blockdevices":[
+        \\ {"name":"nvme0n1","path":"/dev/nvme0n1","type":"disk","size":500107862016,"rm":false,"hotplug":false,"tran":"nvme","children":[
+        \\   {"name":"nvme0n1p1","path":"/dev/nvme0n1p1","type":"part","size":1073741824,"fstype":"vfat","mountpoints":["/boot"]}
+        \\ ]},
+        \\ {"name":"sdc","path":"/dev/sdc","type":"disk","size":0,"rm":true,"hotplug":false,"tran":"usb","model":"STORAGE DEVICE"},
+        \\ {"name":"sdd","path":"/dev/sdd","type":"disk","size":7743995904,"rm":true,"hotplug":false,"tran":"usb","model":"TF10","vendor":"TDK LoR ","fstype":"iso9660","label":"alpine-std","mountpoints":[],"children":[
+        \\   {"name":"sdd1","path":"/dev/sdd1","type":"part","size":370147328,"fstype":"iso9660","label":"alpine-std","mountpoints":["/run/media/acrae/alpine-std"]},
+        \\   {"name":"sdd2","path":"/dev/sdd2","type":"part","size":1474560,"fstype":"vfat","mountpoints":[]}
+        \\ ]},
+        \\ {"name":"sde","path":"/dev/sde","type":"disk","size":8000000000,"rm":true,"hotplug":false,"tran":"usb","model":"USB Stick","fstype":"vfat","label":"STICK","mountpoints":[]},
+        \\ {"name":"sr0","path":"/dev/sr0","type":"rom","size":1073741312,"rm":true,"hotplug":false,"tran":"sata"}
+        \\]}
+    ;
+    const list = parseRemovableList(gpa, json);
+    try std.testing.expectEqual(@as(usize, 3), list.count);
+    try std.testing.expectEqual(@as(usize, 2), list.physical_count);
+    try std.testing.expectEqualStrings("/dev/sdd1", list.entries[0].dev());
+    try std.testing.expectEqualStrings("/dev/sdd", list.entries[0].parent());
+    try std.testing.expectEqualStrings("TDK LoR TF10", list.entries[0].diskName());
+    try std.testing.expectEqualStrings("TDK LoR TF10", list.entries[1].diskName());
+    try std.testing.expectEqualStrings("alpine-std", list.entries[0].name());
+    try std.testing.expect(list.entries[0].mounted);
+    try std.testing.expectEqualStrings("/run/media/acrae/alpine-std", list.entries[0].mountPoint());
+    try std.testing.expectEqualStrings("/dev/sdd2", list.entries[1].dev());
+    try std.testing.expect(!list.entries[1].mounted);
+    try std.testing.expectEqualStrings("sdd2", list.entries[1].name());
+    try std.testing.expectEqualStrings("/dev/sde", list.entries[2].dev());
+    try std.testing.expectEqualStrings("/dev/sde", list.entries[2].parent());
+    try std.testing.expect(!list.entries[2].is_partition);
 }

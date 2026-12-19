@@ -22,6 +22,7 @@ day-to-day loop.
 | M7 | Centered bar item | `.centered = true` allowed on at most one block; rendered at exact horizontal output centre via top-anchored layer-shell surface; clicks/popups work | **done** (live tested) |
 | M8 | Configurable presentation | `.widgets` colors/background, calendar layout + week start, volume sink + geometry; bar colors/metrics read from sway bar config; thresholds centralized | **done** (live tested) |
 | M9 | Battery, disk popup, configurable weather | Battery auto-scan all `type=Battery` devices + worst summary + all-batteries popup with capacity_level fallback; disk block + all-disks usage popup; weather HTTP configured via API/credentials/headers/locations/value_path | **done** (live tested) |
+| M11 | Removable storage widget | `.removable` block (hidden when no USB/SD/MMC media), icon + physical-device count; native popup tree grouped by device with one Mount/Unmount button per physical device; mounts all partitions, unmounts all partitions then powers off parent, reports errors; live-tested with SD card (2 partitions) | **done** (live tested) |
 | M10 | Wi-Fi widget | Native auto-refreshing Wi-Fi list anchored under net block; type-to-filter, inline masked password, async nmcli, xkbcommon keyboard input | **done** (live tested) |
 
 ## M0 — Repo scaffold and handover docs (done)
@@ -181,6 +182,16 @@ Deliverables implemented and live-tested:
   `libxkbcommon`.
 * Live config net left click uses `.action = .{ .widget = .wifi }`; `wifi-menu` remains an
   external script if configured via `.cmd`.
+
+## M11 — Removable storage widget (done)
+
+* `src/blocks.zig`: `Kind.removable` lsblk parser/filter (physical devices, partitions,
+  mountpoints, empty readers ignored), hidden block support; bar shows icon + physical count.
+* `src/widgets/removable.zig`: native tree popup (`├─`/`└─` partitions per physical device),
+  single device-level `Mount`/`Unmount` button, async udisksctl mount-all/unmount-all +
+  power-off worker, error status, wheel scrolling; hover/cursor only on the device button.
+* Live-tested with a 2-partition SD card (`sdd1` iso9660, `sdd2` vfat): one bar entry,
+  tree popup, mount-all mounts both, unmount-all unmounts both and powers off `/dev/sdd`.
 
 ## M5 — Polish, packaging, release (done)
 

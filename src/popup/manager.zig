@@ -16,8 +16,9 @@ const volume_widget = @import("../widgets/volume.zig");
 const disk_widget = @import("../widgets/disk.zig");
 const battery_widget = @import("../widgets/battery.zig");
 const wifi_widget = @import("../widgets/wifi.zig");
+const removable_widget = @import("../widgets/removable.zig");
 
-pub const Kind = enum { calendar, volume, disk, battery, wifi };
+pub const Kind = enum { calendar, volume, disk, battery, wifi, removable };
 
 pub const Request = struct {
     kind: Kind,
@@ -33,6 +34,7 @@ pub fn widgetSize(kind: Kind, cfg: *const config.Config) struct { width: i32, he
         .disk => .{ .width = cfg.widgets.disk.width, .height = 0 }, // actual height computed by widget
         .battery => .{ .width = cfg.widgets.battery.width, .height = 0 },
         .wifi => .{ .width = cfg.widgets.wifi.width, .height = cfg.widgets.wifi.margin * 2 + cfg.widgets.wifi.row_height * 2 + @as(i32, @intCast(cfg.widgets.wifi.max_rows)) * cfg.widgets.wifi.row_height },
+        .removable => .{ .width = cfg.widgets.removable.width, .height = 0 },
     };
 }
 
@@ -42,6 +44,7 @@ const Widget = union(enum) {
     disk: disk_widget.Widget,
     battery: battery_widget.Widget,
     wifi: wifi_widget.Widget,
+    removable: removable_widget.Widget,
 };
 
 fn measureWidget(widget: *const Widget, cfg: *const config.Config) struct { width: i32, height: i32 } {
@@ -58,6 +61,10 @@ fn measureWidget(widget: *const Widget, cfg: *const config.Config) struct { widt
             break :blk .{ .width = s.width, .height = s.height };
         },
         .wifi => |*w| blk: {
+            const s = w.size();
+            break :blk .{ .width = s.width, .height = s.height };
+        },
+        .removable => |*w| blk: {
             const s = w.size();
             break :blk .{ .width = s.width, .height = s.height };
         },
@@ -171,7 +178,17 @@ pub const Manager = struct {
         if (self.widget) |*w| {
             switch (w.*) {
                 .volume => |*v| return v.takeSoundDirty(),
-                .calendar, .disk, .battery, .wifi => {},
+                .calendar, .disk, .battery, .wifi, .removable => {},
+            }
+        }
+        return false;
+    }
+
+    pub fn takeRemovableDirty(self: *Manager) bool {
+        if (self.widget) |*w| {
+            switch (w.*) {
+                .removable => |*r| return r.takeRemovableDirty(),
+                .calendar, .volume, .disk, .battery, .wifi => {},
             }
         }
         return false;
@@ -206,6 +223,7 @@ pub const Manager = struct {
             .disk => .{ .disk = disk_widget.Widget.init(self.io, self.gpa, &self.cfg.widgets.disk) },
             .battery => .{ .battery = battery_widget.Widget.init(self.io, self.gpa, &self.cfg.widgets.battery) },
             .wifi => .{ .wifi = wifi_widget.Widget.init(self.io, self.gpa, &self.cfg.widgets.wifi) },
+            .removable => .{ .removable = removable_widget.Widget.init(self.io, self.gpa, &self.cfg.widgets.removable) },
         };
         const size = measureWidget(&self.widget.?, self.cfg);
         self.width = size.width;
@@ -282,6 +300,7 @@ pub const Manager = struct {
         if (self.widget) |*w| {
             switch (w.*) {
                 .wifi => |*wifi| wifi.deinit(),
+                .removable => |*rem| rem.deinit(),
                 else => {},
             }
         }
@@ -392,6 +411,7 @@ pub const Manager = struct {
                 .disk => |*disk| disk.render(&canvas, palette),
                 .battery => |*bat| bat.render(&canvas, palette),
                 .wifi => |*wifi| wifi.render(&canvas, palette),
+                .removable => |*rem| rem.render(&canvas, palette),
             }
         }
 
@@ -424,6 +444,7 @@ pub const Manager = struct {
             .calendar => |*cal| if (cal.isHoveringInteractive()) .pointer else .default,
             .volume => |*vol| if (vol.isHoveringInteractive()) .pointer else .default,
             .wifi => |*wifi| if (wifi.isHoveringInteractive()) .pointer else .default,
+            .removable => |*rem| if (rem.isHoveringInteractive()) .pointer else .default,
             .disk, .battery => .default,
         };
     }
@@ -447,6 +468,7 @@ pub const Manager = struct {
                 .volume => |*vol| changed = vol.pointerPress(self.pointer_x, self.pointer_y),
                 .disk, .battery => {},
                 .wifi => |*wifi| changed = wifi.pointerPress(self.pointer_x, self.pointer_y),
+                .removable => |*rem| changed = rem.pointerPress(self.pointer_x, self.pointer_y),
             }
         }
         self.updateCursorShape();
@@ -458,7 +480,7 @@ pub const Manager = struct {
         if (self.widget) |*w| {
             switch (w.*) {
                 .volume => |*vol| changed = vol.pointerRelease(self.pointer_x, self.pointer_y),
-                .calendar, .disk, .battery, .wifi => {},
+                .calendar, .disk, .battery, .wifi, .removable => {},
             }
         }
         self.updateCursorShape();
@@ -473,6 +495,7 @@ pub const Manager = struct {
                 .volume => |*vol| changed = vol.pointerMotion(self.pointer_x, self.pointer_y),
                 .disk, .battery => {},
                 .wifi => |*wifi| changed = wifi.pointerMotion(self.pointer_x, self.pointer_y),
+                .removable => |*rem| changed = rem.pointerMotion(self.pointer_x, self.pointer_y),
             }
         }
         self.updateCursorShape();
@@ -487,6 +510,7 @@ pub const Manager = struct {
                 .volume => |*vol| changed = vol.pointerLeave(),
                 .disk, .battery => {},
                 .wifi => |*wifi| changed = wifi.pointerLeave(),
+                .removable => |*rem| changed = rem.pointerLeave(),
             }
         }
         self.cursor_shape = null;
@@ -556,6 +580,20 @@ pub const Manager = struct {
                         self.handlePointerRelease();
                     }
                 },
+                wayland.msg.pointer_axis => {
+                    if (ev.payload.len < 12) return;
+                    const axis = std.mem.readInt(u32, ev.payload[4..8], .little);
+                    const value = readFixed(ev.payload[8..12]);
+                    if (axis != 0 or value == 0) return;
+                    var changed = false;
+                    if (self.widget) |*w| {
+                        switch (w.*) {
+                            .removable => |*rem| changed = rem.pointerAxis(if (value < 0) -1 else 1),
+                            else => {},
+                        }
+                    }
+                    if (changed) self.draw();
+                },
                 else => {},
             }
             return;
@@ -593,7 +631,7 @@ pub const Manager = struct {
                                 if (cal.key(key)) self.draw();
                                 return;
                             },
-                            .volume, .disk, .battery => {},
+                            .volume, .disk, .battery, .removable => {},
                         }
                     }
                     if (key == 1) { // KEY_ESC (evdev)
@@ -625,7 +663,7 @@ pub const Manager = struct {
     }
 
     pub fn maxPollTimeoutMs(self: *const Manager) ?i32 {
-        if (self.active and self.kind == .wifi) return 100;
+        if (self.active and (self.kind == .wifi or self.kind == .removable)) return 100;
         return null;
     }
 
@@ -635,6 +673,9 @@ pub const Manager = struct {
             switch (w.*) {
                 .wifi => |*wifi| {
                     if (wifi.tick(now_ms)) self.draw();
+                },
+                .removable => |*rem| {
+                    if (rem.tick(now_ms)) self.draw();
                 },
                 else => {},
             }

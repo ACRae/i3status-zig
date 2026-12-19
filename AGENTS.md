@@ -59,7 +59,7 @@ and Pango/Cairo text; no GTK toolkit.
 src/main.zig        entry point: CLI, config load, signals, event loop, stdin click pump
 src/config.zig      ZON config parsing: defaults, theme/icons, widgets layouts, validation
 src/protocol.zig    i3bar header/array framing, block JSON, click-event parsing
-src/blocks.zig      cpu, memory, net, sound, keyboard layout, time, battery, disk, weather
+src/blocks.zig      cpu, memory, net, sound, keyboard layout, time, battery, disk, removable, weather
 src/sway.zig        direct sway IPC client (SWAYSOCK): inputs, subscribe input, outputs/tree, commands
 src/actions.zig     click dispatch: I3S_* env commands, layout switch, widget requests
 src/popup/          popup host + shared UI/rendering/input infrastructure
@@ -73,6 +73,7 @@ src/widgets/        native widget modules
   volume.zig        vertical volume widget (wpctl, slim rail, hit testing)
   disk.zig          disk usage widget (all local disks, deduped)
   battery.zig       battery list widget (sysfs + UPower BlueZ batteries)
+  removable.zig     removable storage widget (lsblk detection, tree list, one device Mount/Unmount + power-off)
   wifi.zig          Wi-Fi list widget (nmcli auto-refresh, filter, password input)
 src/centered/       unique top-center layer-shell bar item (`.centered = true`)
 build.zig(+.zon)    build; `zig build test` runs unit tests
@@ -198,6 +199,7 @@ Full details and snippets: `doc/zig-0.17.md`. Highlights:
   (`.layout_next`), time (format `%a %d/%m %R`, 5 s, `.centered = true`, click
   `.widget = .calendar`). Legacy helper scripts/configs (`i3status-rs-proxy`, `sway-kb-label`,
   `calendar`, `wifi-menu`, i3status-rust/gsimplecal configs) remain on disk unreferenced.
+  Optional removable-storage detection uses `lsblk` + `udisksctl` (udisks2).
 
 ## Working conventions
 
@@ -227,7 +229,7 @@ Full details and snippets: `doc/zig-0.17.md`. Highlights:
 
 ## Current status and next step
 
-**v0.1.3** is released (M0–M10 complete, live-tested): i3bar protocol loop, core blocks,
+**v0.1.3** is released (M0–M11 complete on main, live-tested): i3bar protocol loop, core blocks,
 keyboard layout over direct sway IPC, fixed-width/natural-width blocks, click geometry with
 `I3S_*` env, centered bar item, native layer-shell widgets (calendar, volume, disk, battery,
 Wi-Fi with auto-refresh/filter/password/xkbcommon), configurable widget styling/layouts,

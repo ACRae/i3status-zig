@@ -12,6 +12,7 @@ pub const Kind = enum {
     time,
     battery,
     disk,
+    removable,
     weather,
 };
 
@@ -21,6 +22,7 @@ pub const WidgetKind = enum {
     disk,
     battery,
     wifi,
+    removable,
 };
 
 pub const Action = union(enum) {
@@ -155,6 +157,16 @@ pub const WifiConfig = struct {
     scanning_label: []const u8 = "Scanning for networks…",
 };
 
+pub const RemovableConfig = struct {
+    width: i32 = 560,
+    row_height: i32 = 28,
+    margin: i32 = 10,
+    max_rows: u32 = 8,
+    status_height: i32 = 22,
+    button_width: i32 = 84,
+    refresh_interval_ms: u32 = 1000,
+};
+
 pub const WidgetsConfig = struct {
     /// Popup/centered background; null uses the sway bar background from
     /// GET_BAR_CONFIG, falling back to #1e1e2e.
@@ -167,6 +179,7 @@ pub const WidgetsConfig = struct {
     disk: DiskConfig = .{},
     battery: BatteryConfig = .{},
     wifi: WifiConfig = .{},
+    removable: RemovableConfig = .{},
 };
 
 pub const Config = struct {
@@ -232,6 +245,7 @@ pub fn effectiveInterval(cfg: *const BlockConfig) u32 {
         .net, .keyboard, .time => 5000,
         .battery => 30000,
         .disk => 10000,
+        .removable => 2000,
         .weather => 300000,
     };
 }
@@ -244,6 +258,7 @@ pub fn defaultIcon(kind: Kind) ?[]const u8 {
         .sound => "\u{f028}", // fa-volume-up (dynamic when cfg.icon is null)
         .battery => "\u{f240}", // fa-battery-full (dynamic when cfg.icon is null)
         .disk => "\u{f0a0}", // fa-hdd-o
+        .removable => "\u{f287}", // fa-usb
         .weather => "\u{f0c2}", // fa-cloud
         .keyboard, .time => null,
     };
@@ -251,7 +266,7 @@ pub fn defaultIcon(kind: Kind) ?[]const u8 {
 
 pub fn defaultIconWidth(kind: Kind) u32 {
     return switch (kind) {
-        .cpu, .memory, .net, .battery, .disk, .weather => 28,
+        .cpu, .memory, .net, .battery, .disk, .removable, .weather => 28,
         .sound => 46, // must fit the two-glyph muted icon (43px at 10.5 Pango)
         .keyboard, .time => 0,
     };
@@ -265,6 +280,7 @@ pub fn defaultValueWidth(kind: Kind) u32 {
         .sound => 56,
         .battery => 56,
         .disk => 96,
+        .removable => 56,
         .weather => 96,
         .keyboard => 36,
         .time => 148, // fits " Sat 19/12 17:36 " (~143px)

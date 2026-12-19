@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Add removable-storage block/widget (`.kind = .removable` / `.widget = .removable`):
+  detects USB/SD/MMC devices via `lsblk`, hides the bar block when none are attached, shows
+  icon + physical-device count, and opens a native tree popup with one Mount/Unmount button per
+  physical device. Mount mounts all unmounted mountable partitions; Unmount unmounts all
+  mounted partitions of the device and powers off the parent disk via `udisksctl` only when all
+  unmounts succeed; failures are reported and prevent power-off.
+
 ## v0.1.3 — 2026-12-19
 
 - Make external click commands single-instance per command string using an advisory `flock`
