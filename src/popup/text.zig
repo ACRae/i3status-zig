@@ -69,9 +69,6 @@ extern "c" fn pango_cairo_show_layout(cr: *cairo_t, layout: *pango_layout_t) voi
 extern "c" fn pango_cairo_context_set_font_options(context: *pango_context_t, options: *const cairo_font_options_t) void;
 extern "c" fn g_object_unref(object: *g_object) void;
 
-/// The bar's font; keep in sync with sway's `font pango:...` setting.
-pub const bar_font = "JetBrainsMono Nerd Font 10.5";
-
 pub const Context = struct {
     surface: *cairo_surface_t,
     cr: *cairo_t,
@@ -80,7 +77,7 @@ pub const Context = struct {
     width: i32,
     height: i32,
 
-    pub fn init(pixels: [*]u8, width: i32, height: i32, stride: i32) !Context {
+    pub fn init(pixels: [*]u8, width: i32, height: i32, stride: i32, allocator: std.mem.Allocator, font: []const u8) !Context {
         const surface = cairo_image_surface_create_for_data(pixels, CAIRO_FORMAT_RGB24, width, height, stride) orelse return error.CairoFailed;
         errdefer cairo_surface_destroy(surface);
         cairo_surface_mark_dirty(surface);
@@ -96,7 +93,9 @@ pub const Context = struct {
         cairo_set_font_options(cr, font_options);
         cairo_set_antialias(cr, CAIRO_ANTIALIAS_BEST);
 
-        const font_desc = pango_font_description_from_string(bar_font) orelse return error.PangoFailed;
+        const font_z = try allocator.dupeSentinel(u8, font, 0);
+        defer allocator.free(font_z);
+        const font_desc = pango_font_description_from_string(font_z) orelse return error.PangoFailed;
         errdefer pango_font_description_free(font_desc);
 
         return .{

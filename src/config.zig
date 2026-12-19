@@ -62,11 +62,16 @@ pub const Theme = struct {
     state_fg: []const u8 = "#1e1e2e",
 };
 
+pub const default_font = "JetBrainsMono Nerd Font 10.5";
+
 pub const Config = struct {
     bar_height: i32 = 25,
     bar_gap: i32 = 4,
     popup_margin: i32 = 4,
     edge_padding: i32 = 8,
+    /// Pango font description for native popup text; keep in sync with
+    /// sway's `font pango:...` setting.
+    font: []const u8 = default_font,
     theme: Theme = .{},
     blocks: []const BlockConfig = &default_blocks,
 };
@@ -181,6 +186,7 @@ test "default config preserves current bar blocks and theme" {
     try std.testing.expectEqualStrings("foot -e btop", cfg.blocks[0].clicks[0].cmd.?);
     try std.testing.expectEqual(ActionKind.calendar, cfg.blocks[5].clicks[0].action.?);
     try std.testing.expectEqualStrings("#89b4fa", cfg.theme.info_bg);
+    try std.testing.expectEqualStrings(default_font, cfg.font);
     try std.testing.expectEqual(@as(u32, 1000), effectiveInterval(&cfg.blocks[0]));
     try std.testing.expectEqual(@as(u32, 5000), effectiveInterval(&cfg.blocks[5]));
     try std.testing.expectEqual(@as(usize, 0), cfg.blocks[1].clicks.len);
@@ -194,6 +200,7 @@ test "ZON config parses blocks, theme and click actions with defaults" {
     const source: [:0]const u8 =
         \\.{
         \\    .bar_height = 30,
+        \\    .font = "monospace 9",
         \\    .theme = .{ .foreground = "#ffffff" },
         \\    .blocks = .{
         \\        .{
@@ -213,6 +220,7 @@ test "ZON config parses blocks, theme and click actions with defaults" {
     ;
     const cfg = try parseZon(gpa, arena_inst.allocator(), source);
     try std.testing.expectEqual(@as(i32, 30), cfg.bar_height);
+    try std.testing.expectEqualStrings("monospace 9", cfg.font);
     try std.testing.expectEqual(@as(i32, 4), cfg.bar_gap);
     try std.testing.expectEqualStrings("#ffffff", cfg.theme.foreground);
     try std.testing.expectEqualStrings("#f38ba8", cfg.theme.critical_bg);

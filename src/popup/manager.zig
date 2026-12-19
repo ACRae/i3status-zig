@@ -298,7 +298,7 @@ pub const Manager = struct {
         const slot = &self.slots[idx];
         const ptr_bytes = mem.ptr + slot.offset;
         const pixels: [*]u32 = @ptrCast(@alignCast(ptr_bytes));
-        var canvas = ui.Canvas.init(@ptrCast(pixels), self.width, self.height) catch {
+        var canvas = ui.Canvas.init(self.gpa, @ptrCast(pixels), self.width, self.height, self.cfg.font) catch {
             self.fail();
             return;
         };

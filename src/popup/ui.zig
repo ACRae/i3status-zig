@@ -56,9 +56,9 @@ pub const Canvas = struct {
     width: i32,
     height: i32,
 
-    pub fn init(pixels: [*]u8, width: i32, height: i32) !Canvas {
+    pub fn init(allocator: std.mem.Allocator, pixels: [*]u8, width: i32, height: i32, font: []const u8) !Canvas {
         return .{
-            .context = try pango_text.Context.init(pixels, width, height, width * 4),
+            .context = try pango_text.Context.init(pixels, width, height, width * 4, allocator, font),
             .width = width,
             .height = height,
         };
