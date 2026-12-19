@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Restrict hover highlighting to interactive widget items: calendar prev/next buttons and
+  title, volume rail/knob, and Wi-Fi network rows. Calendar day cells, disk/battery rows and
+  other non-interactive areas no longer change color on hover.
+
 ## v0.1.0 — 2026-12-19
 
 Initial release of i3status-zig: a minimal i3bar JSON protocol status generator for swaybar.

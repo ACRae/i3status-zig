@@ -29,8 +29,9 @@ The North Star:
   on the hot path where a direct `/proc`/sysfs/sway-IPC read works; Pango/Cairo and
   xkbcommon are linked only for native widget text and keyboard input.
 * **Works out of the box on NixOS + sway**: same look as the current Catppuccin Mocha bar.
-* **Responsive native widgets**: calendar, volume, disk, battery and Wi-Fi popups highlight
-  hovered controls/rows (bar blocks cannot receive hover from i3bar).
+* **Responsive native widgets**: interactive controls/rows highlight on hover (calendar
+  prev/next/title, volume rail/knob, Wi-Fi network rows); non-interactive items and bar blocks
+  do not highlight on hover.
 
 Non-goals for v1: an exact centre-of-bar clock (impossible from a status command — swaybar
 right-aligns the whole status line), general-purpose bar/tray features, tooltips/menus,

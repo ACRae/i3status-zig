@@ -10,7 +10,6 @@ const ui = @import("../popup/ui.zig");
 pub const Widget = struct {
     layout: config.BatteryConfig = .{},
     list: blocks.BatteryList = .{ .devices = undefined },
-    hover_row: ?usize = null,
 
     pub fn init(io: Io, gpa: std.mem.Allocator, layout: *const config.BatteryConfig) Widget {
         return .{
@@ -25,30 +24,6 @@ pub const Widget = struct {
             .width = self.layout.width,
             .height = self.layout.margin * 2 + rows_h,
         };
-    }
-
-    fn rowAt(self: *const Widget, px: i32, py: i32) ?usize {
-        const layout = &self.layout;
-        if (self.list.count == 0) return null;
-        if (px < layout.margin or px >= layout.width - layout.margin) return null;
-        const rows_y = layout.margin;
-        const rows_h = @as(i32, @intCast(self.list.count)) * layout.row_height;
-        if (py < rows_y or py >= rows_y + rows_h) return null;
-        const row: usize = @intCast(@divTrunc(py - rows_y, layout.row_height));
-        return if (row < self.list.count) row else null;
-    }
-
-    pub fn pointerMotion(self: *Widget, px: i32, py: i32) bool {
-        const row = self.rowAt(px, py);
-        if (row == self.hover_row) return false;
-        self.hover_row = row;
-        return true;
-    }
-
-    pub fn pointerLeave(self: *Widget) bool {
-        if (self.hover_row == null) return false;
-        self.hover_row = null;
-        return true;
     }
 
     fn rgba(color: ui.Rgb) ui.Rgba {
@@ -91,9 +66,6 @@ pub const Widget = struct {
         while (i < self.list.count) : (i += 1) {
             const dev = &self.list.devices[i];
             const row_y = layout.margin + @as(i32, @intCast(i)) * layout.row_height;
-            if (self.hover_row != null and self.hover_row.? == i) {
-                canvas.fillRect(layout.margin, row_y, layout.width - layout.margin * 2, layout.row_height, palette.surface0);
-            }
             const name_ext = canvas.measureText(dev.name());
             const value_ext = canvas.measureText(values[i]);
             const status_ext = canvas.measureText(dev.status());
@@ -106,14 +78,3 @@ pub const Widget = struct {
         }
     }
 };
-
-test "battery widget hover row hit testing" {
-    var w: Widget = .{ .layout = .{}, .list = .{ .devices = undefined, .count = 2 } };
-    const x = w.layout.margin + 5;
-    const y1 = w.layout.margin + w.layout.row_height + 4;
-    try std.testing.expect(w.pointerMotion(x, y1));
-    try std.testing.expectEqual(@as(?usize, 1), w.hover_row);
-    try std.testing.expect(!w.pointerMotion(x + 1, y1 + 1));
-    try std.testing.expect(w.pointerLeave());
-    try std.testing.expectEqual(@as(?usize, null), w.hover_row);
-}

@@ -442,8 +442,7 @@ pub const Manager = struct {
             switch (w.*) {
                 .calendar => |*cal| changed = cal.pointerMotion(self.pointer_x, self.pointer_y),
                 .volume => |*vol| changed = vol.pointerMotion(self.pointer_x, self.pointer_y),
-                .disk => |*disk| changed = disk.pointerMotion(self.pointer_x, self.pointer_y),
-                .battery => |*bat| changed = bat.pointerMotion(self.pointer_x, self.pointer_y),
+                .disk, .battery => {},
                 .wifi => |*wifi| changed = wifi.pointerMotion(self.pointer_x, self.pointer_y),
             }
         }
@@ -456,8 +455,7 @@ pub const Manager = struct {
             switch (w.*) {
                 .calendar => |*cal| changed = cal.pointerLeave(),
                 .volume => |*vol| changed = vol.pointerLeave(),
-                .disk => |*disk| changed = disk.pointerLeave(),
-                .battery => |*bat| changed = bat.pointerLeave(),
+                .disk, .battery => {},
                 .wifi => |*wifi| changed = wifi.pointerLeave(),
             }
         }

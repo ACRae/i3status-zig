@@ -257,10 +257,11 @@ compositor's xkb keymap/layout via xkbcommon.
 
 ### Hover feedback
 
-All native popup widgets (calendar, volume, disk, battery, Wi-Fi) track pointer motion and
-highlight what is under the cursor: calendar buttons/day cells, volume rail + knob, disk and
-battery rows, and Wi-Fi rows. The status bar blocks themselves cannot receive hover events —
-swaybar/i3bar only forwards click events, not pointer motion.
+Hover highlighting is limited to interactive widgets/items: calendar prev/next buttons and
+title (click resets to today), volume rail + knob (click/drag), and Wi-Fi network rows
+(click connects). Non-interactive areas do not highlight: calendar day cells, disk and battery
+rows, and the Wi-Fi input/status line. The status bar blocks themselves cannot receive hover
+events — swaybar/i3bar only forwards click events, not pointer motion.
 
 ### Native popup widgets
 
