@@ -135,7 +135,7 @@ All fields are optional; missing fields use the defaults below.
         .disk = .{ .width = 480, .row_height = 28, .margin = 10, .bar_height = 8 },
         .battery = .{ .width = 480, .row_height = 28, .margin = 10 },
         .wifi = .{ .width = 392, .row_height = 24, .margin = 8, .max_rows = 8, .refresh_interval_ms = 1000, .rescan_interval_ms = 10000 },
-        .removable = .{ .width = 560, .row_height = 28, .margin = 10, .max_rows = 8, .status_height = 22, .button_width = 84, .refresh_interval_ms = 1000 },
+        .removable = .{ .width = 560, .row_height = 28, .line_height = 18, .margin = 10, .max_rows = 8, .status_height = 22, .button_width = 84, .refresh_interval_ms = 1000 },
     },
     .blocks = .{
         .{
@@ -196,8 +196,9 @@ block's `sink` or `@DEFAULT_AUDIO_SINK@` — plus width, height, slim rail and k
 `disk` (width, row_height, margin, bar_height, name_gap, numbers_gap) for the all-disks
 usage popup, `battery` (width, row_height, margin, name_gap, value_gap) for the all-batteries popup,
 `wifi` (width, row_height, margin, max_rows, refresh_interval_ms, rescan_interval_ms,
-prompt, scanning_label) for the Wi-Fi widget, and `removable` (width, row_height, margin,
-max_rows, status_height, button_width, refresh_interval_ms) for the removable-storage popup.
+prompt, scanning_label) for the Wi-Fi widget, and `removable` (width, row_height, line_height,
+margin, max_rows, status_height, button_width, refresh_interval_ms) for the removable-storage
+popup.
 
 Per-block fields: `kind`, `name`, `instance`, `interval_ms`, `icon`, `icon_width`,
 `value_width`, `min_width`, `text_align` (`.left`/`.center`/`.right`; emitted as the i3bar
@@ -261,14 +262,15 @@ state colors.
 The removable block detects USB/SD/MMC devices via `lsblk`. It is hidden when no physical
 removable device with media is present; otherwise it shows an icon plus the number of
 physical devices (not partitions). Left click opens a native popup anchored under the block.
-The popup groups partitions under their physical device as a tree (`├─`/`└─`), showing label,
-size/filesystem, mountpoint (or `Unmounted`), and a single `Mount`/`Unmount` button per
-physical device. `Mount` mounts all unmounted mountable partitions of that device; `Unmount`
-unmounts all mounted partitions of the device and then powers off the parent disk with
-`udisksctl power-off`. If any unmount fails (e.g. busy), the device is not powered off and the
-error appears in the popup status line. Wheel scrolling moves through entries beyond
-`max_rows`. Requires `lsblk` and `udisksctl` (udisks2). Popup rows without a button are
-informational; only device buttons highlight on hover.
+The popup has a `Removable storage` title, then one card/header per physical device with a
+single `Mount`/`Unmount` button. Partitions appear under the header as a tree (`├─`/`└─`) with
+three lines per partition: name, size/filesystem, and the full mount path (or `Unmounted`).
+The popup status line shows operation progress and errors. `Mount` mounts all unmounted
+mountable partitions of that device; `Unmount` unmounts all mounted partitions of the device
+and then powers off the parent disk with `udisksctl power-off`. If any unmount fails (e.g.
+busy), the device is not powered off and the error appears in the popup status line. Wheel
+scrolling moves through entries beyond the visible area. Requires `lsblk` and `udisksctl`
+(udisks2). Partition rows are informational; only device buttons highlight on hover.
 
 ### Wi-Fi widget (`.{ .widget = .wifi }`)
 

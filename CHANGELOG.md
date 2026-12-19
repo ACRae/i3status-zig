@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Redesign the removable-storage popup: add a `Removable storage` title bar and show each
+  partition as a three-line tree row (name, size/filesystem, full mount path or `Unmounted`)
+  under its physical device header with the single device-level Mount/Unmount button.
+
 ## v0.1.4 — 2026-12-19
 
 - Add removable-storage block/widget (`.kind = .removable` / `.widget = .removable`):

@@ -73,7 +73,7 @@ src/widgets/        native widget modules
   volume.zig        vertical volume widget (wpctl, slim rail, hit testing)
   disk.zig          disk usage widget (all local disks, deduped)
   battery.zig       battery list widget (sysfs + UPower BlueZ batteries)
-  removable.zig     removable storage widget (lsblk detection, tree list, one device Mount/Unmount + power-off)
+  removable.zig     removable storage widget (lsblk detection, tree list with full mount paths, one device Mount/Unmount + power-off)
   wifi.zig          Wi-Fi list widget (nmcli auto-refresh, filter, password input)
 src/centered/       unique top-center layer-shell bar item (`.centered = true`)
 build.zig(+.zon)    build; `zig build test` runs unit tests

@@ -160,6 +160,7 @@ pub const WifiConfig = struct {
 pub const RemovableConfig = struct {
     width: i32 = 560,
     row_height: i32 = 28,
+    line_height: i32 = 18,
     margin: i32 = 10,
     max_rows: u32 = 8,
     status_height: i32 = 22,

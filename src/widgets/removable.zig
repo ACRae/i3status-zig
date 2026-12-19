@@ -161,6 +161,8 @@ fn jobThread(job: *Job) void {
 }
 
 const max_display_rows: usize = blocks.max_removable_entries + 8;
+const title_height: i32 = 24;
+const divider_height: i32 = 1;
 
 const DisplayRowKind = enum { device, entry };
 const DisplayRow = struct {
@@ -209,7 +211,7 @@ pub const Widget = struct {
         const rows_h = @as(i32, @intCast(self.layout.max_rows)) * self.layout.row_height;
         return .{
             .width = self.layout.width,
-            .height = self.layout.margin * 2 + rows_h + self.layout.status_height,
+            .height = self.layout.margin * 2 + title_height + divider_height + rows_h + self.layout.status_height,
         };
     }
 
@@ -266,6 +268,28 @@ pub const Widget = struct {
         return @intCast(self.layout.max_rows);
     }
 
+    fn partitionHeight(self: *const Widget) i32 {
+        return self.layout.line_height * 3 + 4;
+    }
+
+    fn blockHeight(self: *const Widget, row: DisplayRow) i32 {
+        return if (row.kind == .device) self.layout.row_height else self.partitionHeight();
+    }
+
+    fn displayContentHeight(self: *const Widget, rows: []const DisplayRow) i32 {
+        var total: i32 = 0;
+        for (rows) |row| total += self.blockHeight(row);
+        return total;
+    }
+
+    fn viewportHeight(self: *const Widget) i32 {
+        return @as(i32, @intCast(self.layout.max_rows)) * self.layout.row_height;
+    }
+
+    fn rowsTop(self: *const Widget) i32 {
+        return self.layout.margin + title_height + divider_height;
+    }
+
     fn buildDisplayRows(self: *const Widget, out: *[max_display_rows]DisplayRow) []const DisplayRow {
         var n: usize = 0;
         var i: usize = 0;
@@ -306,34 +330,38 @@ pub const Widget = struct {
     }
 
     fn clampScroll(self: *Widget) void {
-        const max_rows = self.maxRows();
-        const total = self.displayRowCount();
-        if (total <= max_rows) {
+        var buf: [max_display_rows]DisplayRow = undefined;
+        const rows = self.buildDisplayRows(&buf);
+        if (rows.len == 0 or self.displayContentHeight(rows) <= self.viewportHeight()) {
             self.scroll = 0;
             return;
         }
-        const max_scroll = total - max_rows;
-        if (self.scroll > max_scroll) self.scroll = max_scroll;
+        if (self.scroll >= rows.len) self.scroll = rows.len - 1;
     }
 
     fn buttonAt(self: *const Widget, px: i32, py: i32) ?usize {
         const layout = &self.layout;
         if (self.list.count == 0) return null;
-        if (py < layout.margin) return null;
-        const rows_h = @as(i32, @intCast(layout.max_rows)) * layout.row_height;
-        if (py >= layout.margin + rows_h) return null;
-        const row: usize = @intCast(@divTrunc(py - layout.margin, layout.row_height));
-        if (row >= self.maxRows()) return null;
-        const row_y = layout.margin + @as(i32, @intCast(row)) * layout.row_height;
-        if (py < row_y + 3 or py >= row_y + layout.row_height - 3) return null;
+        const top = self.rowsTop();
+        const bottom = top + self.viewportHeight();
+        if (py < top or py >= bottom) return null;
         const button_x = layout.width - layout.margin - layout.button_width;
         if (px < button_x or px >= button_x + layout.button_width) return null;
         var buf: [max_display_rows]DisplayRow = undefined;
         const rows = self.buildDisplayRows(&buf);
-        const pos = self.scroll + row;
-        if (pos >= rows.len) return null;
-        if (!rows[pos].has_button) return null;
-        return rows[pos].entry_idx;
+        var y = top;
+        var pos = self.scroll;
+        while (pos < rows.len) : (pos += 1) {
+            const h = self.blockHeight(rows[pos]);
+            if (y + h > bottom) break;
+            if (py >= y and py < y + h) {
+                if (!rows[pos].has_button) return null;
+                if (py < y + 3 or py >= y + layout.row_height - 3) return null;
+                return rows[pos].entry_idx;
+            }
+            y += h;
+        }
+        return null;
     }
 
     pub fn isHoveringInteractive(self: *const Widget) bool {
@@ -379,11 +407,12 @@ pub const Widget = struct {
     }
 
     pub fn pointerAxis(self: *Widget, delta: i32) bool {
-        const max_rows = self.maxRows();
-        const total = self.displayRowCount();
-        if (total <= max_rows or delta == 0) return false;
+        var buf: [max_display_rows]DisplayRow = undefined;
+        const rows = self.buildDisplayRows(&buf);
+        if (rows.len == 0 or delta == 0) return false;
+        if (self.displayContentHeight(rows) <= self.viewportHeight()) return false;
         const current: i64 = @intCast(self.scroll);
-        const max_scroll: i64 = @intCast(total - max_rows);
+        const max_scroll: i64 = @intCast(rows.len - 1);
         var next = current + @as(i64, delta);
         if (next < 0) next = 0;
         if (next > max_scroll) next = max_scroll;
@@ -481,9 +510,23 @@ pub const Widget = struct {
     fn entryMeta(e: *const blocks.RemovableEntry, out: []u8) []const u8 {
         var size_buf: [32]u8 = undefined;
         const sz = blocks.formatBytes(e.size, &size_buf);
+        var split: usize = sz.len;
+        while (split > 0) {
+            const ch = sz[split - 1];
+            if (ch >= '0' and ch <= '9') break;
+            split -= 1;
+        }
+        const size_num = if (split > 0 and split < sz.len) sz[0..split] else sz;
+        const size_unit = if (split > 0 and split < sz.len) sz[split..] else "";
         const fs = e.fstype();
         if (fs.len > 0) {
-            return std.mem.print(out, "{s} {s}", .{ sz, fs }) catch "";
+            if (size_unit.len > 0) {
+                return std.mem.print(out, "{s} {s} · {s}", .{ size_num, size_unit, fs }) catch "";
+            }
+            return std.mem.print(out, "{s} · {s}", .{ sz, fs }) catch "";
+        }
+        if (size_unit.len > 0) {
+            return std.mem.print(out, "{s} {s}", .{ size_num, size_unit }) catch "";
         }
         return std.mem.print(out, "{s}", .{sz}) catch "";
     }
@@ -494,12 +537,22 @@ pub const Widget = struct {
         canvas.fill(palette.base);
         canvas.frameRect(.{ .x = 0, .y = 0, .w = widget_size.width, .h = widget_size.height }, palette.surface2);
 
-        const rows_h = @as(i32, @intCast(layout.max_rows)) * layout.row_height;
-        const rows_y = layout.margin;
-        const status_y = layout.margin + rows_h + 2;
         const text_color = rgba(palette.text);
         const dim_color = rgba(palette.surface2);
         const accent = rgba(palette.accent);
+        const gap: i32 = 8;
+        const button_x = layout.width - layout.margin - layout.button_width;
+        const button_h = @max(@as(i32, 16), layout.row_height - 6);
+        const busy = self.busyAction();
+        const rows_h = self.viewportHeight();
+        const rows_y = self.rowsTop();
+        const status_y = rows_y + rows_h + 2;
+
+        // Title bar.
+        const title_y = layout.margin + @divTrunc(title_height - canvas.measureText("Removable storage").height, 2);
+        canvas.drawTextAt(@floatFromInt(layout.margin), @floatFromInt(title_y), "Removable storage", text_color);
+        const divider_y = layout.margin + title_height;
+        canvas.fillRect(layout.margin, divider_y, layout.width - layout.margin * 2, divider_height, palette.surface2);
 
         var display_buf: [max_display_rows]DisplayRow = undefined;
         const display_rows = self.buildDisplayRows(&display_buf);
@@ -514,48 +567,24 @@ pub const Widget = struct {
             const x = @divTrunc(layout.width - ext.width, 2);
             canvas.drawTextAt(@floatFromInt(x), @floatFromInt(y), label, text_color);
         } else {
-            const max_rows = self.maxRows();
-            const button_x = layout.width - layout.margin - layout.button_width;
-            var max_label_w: i32 = 0;
-            var max_meta_w: i32 = 0;
-            for (display_rows) |dr| {
-                if (dr.kind != .entry) continue;
-                const e = &self.list.entries[dr.entry_idx];
-                var label_buf: [136]u8 = undefined;
-                const label = std.mem.print(&label_buf, "{s}{s}", .{ dr.branch, e.name() }) catch e.name();
-                const lw = canvas.measureText(label).width;
-                if (lw > max_label_w) max_label_w = lw;
-                var meta_buf: [64]u8 = undefined;
-                const meta = entryMeta(e, &meta_buf);
-                const mw = canvas.measureText(meta).width;
-                if (mw > max_meta_w) max_meta_w = mw;
-            }
-            const gap: i32 = 8;
-            const label_w = @min(max_label_w, @as(i32, 170));
-            const meta_w = @min(max_meta_w, @as(i32, 120));
-            const label_x = layout.margin;
-            const meta_x = label_x + label_w + gap;
-            const state_x = meta_x + meta_w + gap;
-            const state_w = @max(@as(i32, 40), button_x - gap - state_x);
-            const button_h = @max(@as(i32, 16), layout.row_height - 6);
-            const busy = self.busyAction();
-
-            var row: usize = 0;
-            while (row < max_rows) : (row += 1) {
-                const pos = self.scroll + row;
-                if (pos >= display_rows.len) break;
+            const line_h = layout.line_height;
+            const branch_w = canvas.measureText("├─ ").width;
+            var y = rows_y;
+            var pos = self.scroll;
+            while (pos < display_rows.len) : (pos += 1) {
                 const dr = display_rows[pos];
-                const row_y = rows_y + @as(i32, @intCast(row)) * layout.row_height;
+                const h = self.blockHeight(dr);
+                if (y + h > rows_y + rows_h) break;
 
                 if (dr.kind == .device) {
                     const e = &self.list.entries[dr.entry_idx];
                     var fit_buf: [132]u8 = undefined;
-                    const label = fitText(canvas, e.diskName(), @max(@as(i32, 120), button_x - gap - label_x), &fit_buf);
+                    const label = fitText(canvas, e.diskName(), @max(@as(i32, 120), button_x - gap - layout.margin), &fit_buf);
                     const text_h = canvas.measureText(label).height;
-                    const base_y = row_y + @divTrunc(layout.row_height - text_h, 2);
-                    canvas.drawTextAt(@floatFromInt(label_x), @floatFromInt(base_y), label, text_color);
+                    const base_y = y + @divTrunc(layout.row_height - text_h, 2);
+                    canvas.drawTextAt(@floatFromInt(layout.margin), @floatFromInt(base_y), label, text_color);
 
-                    const button_y = row_y + 3;
+                    const button_y = y + 3;
                     const hovered = !busy and self.hover_entry != null and self.hover_entry.? == dr.entry_idx;
                     canvas.fillRect(button_x, button_y, layout.button_width, button_h, if (hovered) palette.surface1 else palette.surface0);
                     canvas.frameRect(.{ .x = button_x, .y = button_y, .w = layout.button_width, .h = button_h }, if (hovered) palette.accent else palette.surface2);
@@ -564,33 +593,47 @@ pub const Widget = struct {
                     const btn_x = button_x + @divTrunc(layout.button_width - btn_ext.width, 2);
                     const btn_y = button_y + @divTrunc(button_h - btn_ext.height, 2);
                     canvas.drawTextAt(@floatFromInt(btn_x), @floatFromInt(btn_y), btn_label, if (busy) dim_color else if (hovered) accent else text_color);
+                    y += h;
                     continue;
                 }
 
                 const idx = dr.entry_idx;
                 const e = &self.list.entries[idx];
+                const line_top = y + 2;
 
                 var label_buf: [136]u8 = undefined;
                 const raw_label = std.mem.print(&label_buf, "{s}{s}", .{ dr.branch, e.name() }) catch e.name();
+                const label_limit = if (dr.has_button)
+                    @max(@as(i32, 80), button_x - gap - layout.margin)
+                else
+                    layout.width - layout.margin * 2;
                 var fit_buf: [136]u8 = undefined;
-                const label = fitText(canvas, raw_label, label_w, &fit_buf);
+                const label = fitText(canvas, raw_label, label_limit, &fit_buf);
                 const text_h = canvas.measureText(label).height;
-                const base_y = row_y + @divTrunc(layout.row_height - text_h, 2);
-                canvas.drawTextAt(@floatFromInt(label_x), @floatFromInt(base_y), label, text_color);
+                const line1_y = line_top + @divTrunc(line_h - text_h, 2);
+                canvas.drawTextAt(@floatFromInt(layout.margin), @floatFromInt(line1_y), label, text_color);
 
+                const is_last = std.mem.eql(u8, dr.branch, "└─ ");
+                const cont_prefix: []const u8 = if (dr.branch.len == 0) "" else if (is_last) "   " else "│  ";
+                const text_x = layout.margin + branch_w + 4;
                 var meta_buf: [64]u8 = undefined;
                 const meta = entryMeta(e, &meta_buf);
-                var meta_fit: [68]u8 = undefined;
-                const meta_text = fitText(canvas, meta, meta_w, &meta_fit);
-                canvas.drawTextAt(@floatFromInt(meta_x), @floatFromInt(base_y), meta_text, dim_color);
+                const line2_y = line_top + line_h + @divTrunc(line_h - text_h, 2);
+                if (cont_prefix.len > 0) {
+                    canvas.drawTextAt(@floatFromInt(layout.margin), @floatFromInt(line2_y), cont_prefix, dim_color);
+                }
+                canvas.drawTextAt(@floatFromInt(text_x), @floatFromInt(line2_y), meta, dim_color);
 
-                const state_text = if (e.mounted) e.mountPoint() else "Unmounted";
-                var state_fit: [260]u8 = undefined;
-                const fitted_state = fitText(canvas, state_text, state_w, &state_fit);
-                canvas.drawTextAt(@floatFromInt(state_x), @floatFromInt(base_y), fitted_state, if (e.mounted) text_color else dim_color);
+                const path_y = line_top + line_h * 2 + @divTrunc(line_h - text_h, 2);
+                if (cont_prefix.len > 0) {
+                    canvas.drawTextAt(@floatFromInt(layout.margin), @floatFromInt(path_y), cont_prefix, dim_color);
+                }
+                const mounted = e.mounted;
+                const path_text = if (mounted) e.mountPoint() else "Unmounted";
+                canvas.drawTextAt(@floatFromInt(text_x), @floatFromInt(path_y), path_text, if (mounted) text_color else dim_color);
 
                 if (dr.has_button) {
-                    const button_y = row_y + 3;
+                    const button_y = y + 3;
                     const hovered = !busy and self.hover_entry != null and self.hover_entry.? == idx;
                     canvas.fillRect(button_x, button_y, layout.button_width, button_h, if (hovered) palette.surface1 else palette.surface0);
                     canvas.frameRect(.{ .x = button_x, .y = button_y, .w = layout.button_width, .h = button_h }, if (hovered) palette.accent else palette.surface2);
@@ -600,6 +643,7 @@ pub const Widget = struct {
                     const btn_y = button_y + @divTrunc(button_h - btn_ext.height, 2);
                     canvas.drawTextAt(@floatFromInt(btn_x), @floatFromInt(btn_y), btn_label, if (busy) dim_color else if (hovered) accent else text_color);
                 }
+                y += h;
             }
         }
 
@@ -631,7 +675,7 @@ test "removable widget button hit testing and hover" {
     w.list.physical_count = 1;
 
     const button_x = w.layout.width - w.layout.margin - w.layout.button_width;
-    const row_y = w.layout.margin;
+    const row_y = w.rowsTop();
     try std.testing.expectEqual(@as(?usize, 0), w.buttonAt(button_x + 5, row_y + 10));
     try std.testing.expectEqual(@as(?usize, null), w.buttonAt(5, row_y + 10));
     try std.testing.expect(w.pointerMotion(button_x + 5, row_y + 10));
@@ -681,8 +725,8 @@ test "removable widget groups partitions under a device header" {
     try std.testing.expectEqualStrings("└─ ", rows[2].branch);
     try std.testing.expect(!rows[2].has_button);
     const button_x = w.layout.width - w.layout.margin - w.layout.button_width;
-    const row_y = w.layout.margin;
+    const row_y = w.rowsTop();
     try std.testing.expectEqual(@as(?usize, 0), w.buttonAt(button_x + 5, row_y + 10));
     try std.testing.expectEqual(@as(?usize, null), w.buttonAt(button_x + 5, row_y + w.layout.row_height + 10));
-    try std.testing.expectEqual(@as(?usize, null), w.buttonAt(button_x + 5, row_y + 2 * w.layout.row_height + 10));
+    try std.testing.expectEqual(@as(?usize, null), w.buttonAt(button_x + 5, row_y + w.layout.row_height + w.partitionHeight() + 10));
 }

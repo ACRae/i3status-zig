@@ -188,8 +188,9 @@ Deliverables implemented and live-tested:
 * `src/blocks.zig`: `Kind.removable` lsblk parser/filter (physical devices, partitions,
   mountpoints, empty readers ignored), hidden block support; bar shows icon + physical count.
 * `src/widgets/removable.zig`: native tree popup (`├─`/`└─` partitions per physical device),
-  single device-level `Mount`/`Unmount` button, async udisksctl mount-all/unmount-all +
-  power-off worker, error status, wheel scrolling; hover/cursor only on the device button.
+  title bar, three-line partition rows (name, size/fs, full mount path or `Unmounted`), single
+  device-level `Mount`/`Unmount` button, async udisksctl mount-all/unmount-all + power-off
+  worker, error status, wheel scrolling; hover/cursor only on the device button.
 * Live-tested with a 2-partition SD card (`sdd1` iso9660, `sdd2` vfat): one bar entry,
   tree popup, mount-all mounts both, unmount-all unmounts both and powers off `/dev/sdd`.
 
