@@ -63,6 +63,7 @@ src/popup/          popup host + shared UI/rendering infrastructure
 src/calendar/       calendar popup widget (date math, month grid, hit testing)
 src/volume/         vertical volume popup widget (wpctl, slim rail, hit testing)
 src/centered/       unique top-center layer-shell bar item (`.centered = true`)
+src/disk/           disk usage popup widget (all local disks, deduped)
 build.zig(+.zon)    build; `zig build test` runs unit tests
 flake.nix           package (zigStdenv + zig.hook, ReleaseSafe) and dev shell
 tools/zig_probe.zig hermetic Zig 0.17 API probe (`zig test tools/zig_probe.zig`)
@@ -212,7 +213,9 @@ icon/value slots, click geometry with `I3S_*` env, built-in actions (native laye
 widget on sound left-click, `pavucontrol` on sound right-click), runtime Pango/Cairo text
 matching the bar font, and `--calendar` fallback standalone popup. The live sway config runs `i3status-zig`
 directly; old helper scripts remain on disk but are unreferenced. Weather is a placeholder and
-battery/disk are disabled by default until configured. Next is **M5 — polish, packaging and
-release**: `--log-level`, richer config validation diagnostics, final docs/README pass,
+battery/disk/weather are available via config (disk popup, battery capacity_level fallback,
+config-driven HTTP weather with API/credentials/locations; no API configured in the default
+live user config, so weather remains commented placeholder example). Next is **M5 — polish,
+packaging and release**: `--log-level`, richer config validation diagnostics, final docs/README pass,
 `nix build .`, version sync/tag, and cleanup of old helper scripts/config references. See
 `doc/milestones.md` and `doc/plan.md` (D4–D15).

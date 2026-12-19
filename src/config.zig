@@ -18,11 +18,26 @@ pub const Kind = enum {
 pub const PopupKind = enum {
     volume,
     calendar,
+    disk,
 };
 
 pub const Action = union(enum) {
     popup: PopupKind,
     layout_next: void,
+};
+
+pub const WeatherHeader = struct {
+    name: []const u8,
+    value: []const u8,
+};
+
+pub const WeatherLocation = struct {
+    name: []const u8 = "",
+    lat: ?f64 = null,
+    lon: ?f64 = null,
+    /// Optional query/location string substituted as {location}; falls back to
+    /// `name`.
+    query: ?[]const u8 = null,
 };
 
 pub const ClickConfig = struct {
@@ -56,6 +71,14 @@ pub const BlockConfig = struct {
     lat: ?f64 = null,
     lon: ?f64 = null,
     placeholder: ?[]const u8 = null,
+    /// Weather HTTP API URL template. Placeholders: {lat}, {lon}, {location},
+    /// {api_key}.
+    api_url: ?[]const u8 = null,
+    api_key: ?[]const u8 = null,
+    headers: []const WeatherHeader = &.{},
+    locations: []const WeatherLocation = &.{},
+    /// Dot-separated JSON path to the weather value in the API response.
+    value_path: ?[]const u8 = null,
     clicks: []const ClickConfig = &.{},
 };
 
@@ -102,6 +125,15 @@ pub const VolumeConfig = struct {
     percent_y: i32 = 28,
 };
 
+pub const DiskPopupConfig = struct {
+    width: i32 = 480,
+    row_height: i32 = 28,
+    margin: i32 = 10,
+    bar_height: i32 = 8,
+    name_gap: i32 = 10,
+    numbers_gap: i32 = 10,
+};
+
 pub const PopupsConfig = struct {
     /// Popup/centered background; null uses the sway bar background from
     /// GET_BAR_CONFIG, falling back to #1e1e2e.
@@ -111,6 +143,7 @@ pub const PopupsConfig = struct {
     border: []const u8 = "#585b70",
     calendar: CalendarConfig = .{},
     volume: VolumeConfig = .{},
+    disk: DiskPopupConfig = .{},
 };
 
 pub const Config = struct {
@@ -378,5 +411,39 @@ test "popup config parses colors, calendar and volume layouts" {
     try std.testing.expectEqual(@as(i32, 120), cfg.popups.volume.rail_h);
     // Defaults remain for unspecified blocks/fields.
     try std.testing.expectEqual(@as(i32, 20), cfg.popups.volume.knob_width);
+    try std.testing.expectEqual(@as(i32, 480), cfg.popups.disk.width);
     try std.testing.expectEqual(@as(usize, 6), cfg.blocks.len);
+}
+
+test "weather block config parses api, credentials, headers and locations" {
+    const gpa = std.testing.allocator;
+    var arena_inst = std.heap.ArenaAllocator.init(gpa);
+    defer arena_inst.deinit();
+    const source: [:0]const u8 =
+        \\.{
+        \\    .blocks = .{
+        \\        .{
+        \\            .kind = .weather,
+        \\            .api_url = "https://api.example/v1?lat={lat}&lon={lon}&key={api_key}&q={location}",
+        \\            .api_key = "secret",
+        \\            .headers = .{ .{ .name = "Authorization", .value = "Bearer {api_key}" } },
+        \\            .locations = .{
+        \\                .{ .name = "Lisbon", .lat = 38.7, .lon = -9.1 },
+        \\                .{ .name = "Porto", .query = "Porto,PT" },
+        \\            },
+        \\            .value_path = "current.temperature_2m",
+        \\            .format = "{location} {value}°C",
+        \\        },
+        \\    },
+        \\}
+    ;
+    const cfg = try parseZon(gpa, arena_inst.allocator(), source);
+    const w = &cfg.blocks[0];
+    try std.testing.expectEqualStrings("secret", w.api_key.?);
+    try std.testing.expectEqual(@as(usize, 1), w.headers.len);
+    try std.testing.expectEqualStrings("Bearer {api_key}", w.headers[0].value);
+    try std.testing.expectEqual(@as(usize, 2), w.locations.len);
+    try std.testing.expectEqualStrings("Porto,PT", w.locations[1].query.?);
+    try std.testing.expectEqualStrings("current.temperature_2m", w.value_path.?);
+    try std.testing.expectEqualStrings("{location} {value}°C", w.format.?);
 }

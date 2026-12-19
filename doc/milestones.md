@@ -21,6 +21,7 @@ day-to-day loop.
 | M6 | Native popup widgets | Native layer-shell calendar replaces gsimplecal; sound left-click opens vertical slider volume widget, right-click pavucontrol; runtime Pango/Cairo text matching bar; hard edges | **done** (live tested) |
 | M7 | Centered bar item | `.centered = true` allowed on at most one block; rendered at exact horizontal output centre via top-anchored layer-shell surface; clicks/popups work | **done** (live tested) |
 | M8 | Configurable presentation | `.popups` colors/background, calendar layout + week start, volume sink + geometry; bar colors/metrics read from sway bar config; thresholds centralized | **done** (live tested) |
+| M9 | Battery, disk popup, configurable weather | Battery `capacity_level` fallback; disk block + all-disks usage popup; weather HTTP configured via API/credentials/headers/locations/value_path | **done** (live tested) |
 
 ## M0 — Repo scaffold and handover docs (done)
 
@@ -154,6 +155,17 @@ Deliverables implemented and live-tested:
   `sink` → `@DEFAULT_AUDIO_SINK@`) and configured geometry.
 * `src/calendar/calendar.zig` uses configured geometry and Sunday/Monday week start.
 * `src/blocks.zig` uses shared effective threshold helpers from `config.zig` (CPU/disk/battery).
+
+## M9 — Battery, disk popup, configurable weather (done)
+
+* Battery: numeric sysfs `capacity` or `capacity_level` fallback (Critical/Low/Normal/High/
+  Full); live config enables `hidpp_battery_0` (shows `Low` with warning state).
+* Disk: block remains opt-in (`mount = "/"`); live config enables `/`, and left click opens the
+  all-disks popup listing `/`, `/boot`, `/mnt/Seagate_HDD1T` (duplicate `/nix/store` bind mount
+  skipped) with name, usage bar and used/total percent.
+* Weather: opt-in block with `api_url` template (`{lat}`, `{lon}`, `{location}`, `{api_key}`),
+  `api_key`, `headers`, `locations`, JSON `value_path` and `format`; `curl` fetch with bounded
+  timeout; placeholder when unconfigured.
 
 ## M5 — Polish, packaging, release
 

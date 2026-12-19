@@ -62,16 +62,19 @@ present and otherwise uses built-in defaults matching the current bar. `--calend
 
 ## Blocks
 
-Default blocks (in bar order, left to right): `cpu`, `memory`, `net` (`wlp7s0`), `sound`,
-`keyboard`, `time`. Additional block kinds available when added to the config:
-`battery` (sysfs; disabled by default until configured) and `disk` (`df`; disabled by
-default until configured); `weather` is a placeholder for now (`lat`/`lon` are parsed but
-unused).
+Default built-in blocks: `cpu`, `memory`, `net` (`wlp7s0`), `sound`, `keyboard`, `time`.
+Additional block kinds available when added to config: `disk` (`df`, left click opens the
+all-disks usage popup), `battery` (sysfs `capacity`, with `capacity_level` fallback for
+devices like mice that only expose Critical/Low/Normal/High/Full), and `weather` (HTTP API
+configured with URL/credentials/headers/locations; placeholder until `api_url`/`value_path`
+and a location are configured).
 
 Data sources: `/proc/stat` and `/proc/meminfo` for cpu/memory, `wpctl` for sound, `nmcli` for
 net (`nmcli`/`wpctl` calls have timeouts and cached fallbacks), `/sys/class/power_supply` for
-battery, `df -P -B1` for disk, and direct sway IPC (`$SWAYSOCK`) for keyboard layout, input
-events, outputs/tree and commands. Native popup text is rendered at runtime with Pango/Cairo
+battery (`capacity` or `capacity_level`), `df -P -B1` for disk and the disk popup (devices are
+deduplicated; bind mounts such as `/nix/store` are skipped), `curl` for configured weather
+APIs, and direct sway IPC (`$SWAYSOCK`) for keyboard layout, input events, outputs/tree and
+commands. Native popup text is rendered at runtime with Pango/Cairo
 using the bar font (`JetBrainsMono Nerd Font 10.5`) and swaybar's font options (RGB subpixel
 antialiasing, fractional glyph positions, single-paragraph layout).
 
@@ -146,9 +149,17 @@ All fields are optional; missing fields use the defaults below.
             .clicks = .{ .{ .button = 1, .action = .{ .popup = .calendar } } },
         },
         // Optional, off by default:
+        // .{ .kind = .disk, .mount = "/", .clicks = .{ .{ .button = 1, .action = .{ .popup = .disk } } } },
         // .{ .kind = .battery, .battery = "BAT0" },
-        // .{ .kind = .disk, .mount = "/" },
-        // .{ .kind = .weather, .lat = 38.7, .lon = -9.1, .placeholder = "--" },
+        // .{
+        //     .kind = .weather,
+        //     .api_url = "https://api.example/weather?lat={lat}&lon={lon}&key={api_key}",
+        //     .api_key = "YOUR_KEY",
+        //     .headers = .{ .{ .name = "Authorization", .value = "Bearer {api_key}" } },
+        //     .locations = .{ .{ .name = "Lisbon", .lat = 38.7, .lon = -9.1 } },
+        //     .value_path = "current.temperature_2m",
+        //     .format = "{location} {value}°C",
+        // },
     },
 }
 ```
@@ -161,14 +172,18 @@ bar's font, read via sway IPC (`GET_BAR_CONFIG`), falling back to
 `popups` configures the native widgets and centered item: `background` (null = sway bar
 background from `GET_BAR_CONFIG`, fallback `#1e1e2e`), `surface`/`surface_alt`/`border`
 (Catppuccin surface colors), `calendar` (width, height, margins, header/weekday/grid/cell
-geometry, `week_start = .monday` or `.sunday`), and `volume` (`sink` — null uses the sound
-block's `sink` or `@DEFAULT_AUDIO_SINK@` — plus width, height, slim rail and knob geometry).
+geometry, `week_start = .monday` or `.sunday`), `volume` (`sink` — null uses the sound
+block's `sink` or `@DEFAULT_AUDIO_SINK@` — plus width, height, slim rail and knob geometry),
+and `disk` (width, row_height, margin, bar_height, name_gap, numbers_gap) for the all-disks
+usage popup.
 
 Per-block fields: `kind`, `name`, `instance`, `interval_ms`, `icon`, `icon_width`,
 `value_width`, `min_width`, `text_align` (`.left`/`.center`/`.right`; emitted as the i3bar
 `align` field), `split`, `centered` (at most one block may set `true`), `format`, thresholds
 `info`/`warning`/`critical`, `device`, `sink`, `mount`, `battery`, `lat`, `lon`,
-`placeholder`, and `clicks`.
+`placeholder`, `api_url`, `api_key`, `headers`, `locations`, `value_path`, and `clicks`.
+Weather URL/templates support `{lat}`, `{lon}`, `{location}`, `{api_key}`, `{value}`
+placeholders; `value_path` is a dot-separated JSON path into the API response.
 
 Click actions: each click entry has `button` (X11 button number: 1 left, 2 middle, 3 right,
 4–7 wheel, 8/9 side/extra; `0` matches any button), and either `cmd` (run via `/bin/sh -c`
@@ -197,6 +212,13 @@ block may set `centered`; multiple entries are rejected as an invalid config. Th
 item keeps its block formatting, theme/state backgrounds, refresh interval and click actions;
 its clicks synthesize normal `I3S_*` geometry centred on the output, so the calendar popup
 opens centred beneath it. Multi-output anchoring uses the focused output (same v1 limitation).
+
+### Disk usage popup (`.{ .popup = .disk }`)
+
+The disk popup lists local real filesystems (ext/xfs/btrfs/vfat/exfat/ntfs/f2fs) with one
+row each: mountpoint name on the left, a horizontal usage bar in the middle, and
+`used/total percent` numbers on the right. Bind mounts and duplicate devices are skipped, so
+`/nix/store` (same ext4 device as `/`) is not listed separately.
 
 ### Native popup widgets
 

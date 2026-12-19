@@ -164,7 +164,7 @@ pub const BlockState = struct {
             .time => self.refreshTime(io, gpa),
             .battery => self.refreshBattery(io, gpa),
             .disk => self.refreshDisk(io, gpa),
-            .weather => self.refreshWeather(),
+            .weather => self.refreshWeather(io, gpa),
         }
     }
 
@@ -295,33 +295,52 @@ pub const BlockState = struct {
             std.mem.print(&path_buf, "/sys/class/power_supply/{s}", .{target}) catch return;
 
         var cap_path_buf: [560]u8 = undefined;
+        var level_path_buf: [560]u8 = undefined;
         var status_path_buf: [560]u8 = undefined;
         const cap_path = std.mem.print(&cap_path_buf, "{s}/capacity", .{base}) catch return;
+        const level_path = std.mem.print(&level_path_buf, "{s}/capacity_level", .{base}) catch return;
         const status_path = std.mem.print(&status_path_buf, "{s}/status", .{base}) catch return;
-        const cap_text = readSmallFile(io, gpa, cap_path, 128) catch return;
-        defer gpa.free(cap_text);
-        const status_text = readSmallFile(io, gpa, status_path, 128) catch "";
-        const status_owned = status_text.len > 0;
-        defer if (status_owned) gpa.free(status_text);
 
-        const info = parseBattery(cap_text, status_text) orelse return;
+        const cap_buf: ?[]u8 = readSmallFile(io, gpa, cap_path, 128) catch null;
+        defer if (cap_buf) |b| gpa.free(b);
+        const level_buf: ?[]u8 = readSmallFile(io, gpa, level_path, 128) catch null;
+        defer if (level_buf) |b| gpa.free(b);
+        const status_buf: ?[]u8 = readSmallFile(io, gpa, status_path, 128) catch null;
+        defer if (status_buf) |b| gpa.free(b);
+
+        const info = parseBatteryInfo(cap_buf, level_buf, if (status_buf) |b| b else "") orelse return;
         if (self.cfg.icon) |ic| {
             self.setIcon(ic);
         } else if (info.charging) {
             self.setIcon("\u{f1e6}");
-        } else if (info.percent <= 10) {
-            self.setIcon("\u{f244}");
-        } else if (info.percent <= 25) {
-            self.setIcon("\u{f243}");
-        } else if (info.percent <= 50) {
-            self.setIcon("\u{f242}");
-        } else if (info.percent <= 75) {
-            self.setIcon("\u{f241}");
-        } else {
-            self.setIcon("\u{f240}");
+        } else if (info.percent) |pct| {
+            if (pct <= 10) self.setIcon("\u{f244}") else if (pct <= 25) self.setIcon("\u{f243}") else if (pct <= 50) self.setIcon("\u{f242}") else if (pct <= 75) self.setIcon("\u{f241}") else self.setIcon("\u{f240}");
+        } else if (info.level) |level| {
+            self.setIcon(switch (level) {
+                .critical => "\u{f244}",
+                .low => "\u{f243}",
+                .normal => "\u{f242}",
+                .high => "\u{f241}",
+                .full => "\u{f240}",
+            });
         }
-        self.setValueFmt("{d}%", .{info.percent});
-        self.state = stateLow(@floatFromInt(info.percent), config.effectiveWarning(self.cfg), config.effectiveCritical(self.cfg));
+        if (info.percent) |pct| {
+            self.setValueFmt("{d}%", .{pct});
+            self.state = stateLow(@floatFromInt(pct), config.effectiveWarning(self.cfg), config.effectiveCritical(self.cfg));
+        } else if (info.level) |level| {
+            self.setValue(switch (level) {
+                .critical => "Critical",
+                .low => "Low",
+                .normal => "Normal",
+                .high => "High",
+                .full => "Full",
+            });
+            self.state = switch (level) {
+                .critical => .critical,
+                .low => .warning,
+                else => .idle,
+            };
+        }
     }
 
     fn refreshDisk(self: *BlockState, io: Io, gpa: std.mem.Allocator) void {
@@ -334,10 +353,74 @@ pub const BlockState = struct {
         self.state = stateAtLeast(@floatFromInt(pct), config.effectiveInfo(self.cfg), config.effectiveWarning(self.cfg), config.effectiveCritical(self.cfg));
     }
 
-    fn refreshWeather(self: *BlockState) void {
+    fn refreshWeather(self: *BlockState, io: Io, gpa: std.mem.Allocator) void {
         self.setStaticIcon();
-        self.setValue(self.cfg.placeholder orelse "--");
         self.state = .idle;
+        const api_url_template = self.cfg.api_url orelse {
+            self.setValue(self.cfg.placeholder orelse "--");
+            return;
+        };
+        if (api_url_template.len == 0) {
+            self.setValue(self.cfg.placeholder orelse "--");
+            return;
+        }
+        const value_path = self.cfg.value_path orelse {
+            self.setValue(self.cfg.placeholder orelse "--");
+            return;
+        };
+
+        const default_loc: config.WeatherLocation = .{ .lat = self.cfg.lat, .lon = self.cfg.lon };
+        const locations: []const config.WeatherLocation = if (self.cfg.locations.len > 0)
+            self.cfg.locations
+        else
+            &.{default_loc};
+        const format = self.cfg.format orelse "{value}";
+        const api_key = self.cfg.api_key orelse "";
+
+        var arena_inst = std.heap.ArenaAllocator.init(gpa);
+        defer arena_inst.deinit();
+        const arena = arena_inst.allocator();
+
+        var out_buf: [384]u8 = undefined;
+        var out_len: usize = 0;
+        var got_any = false;
+        const max_locations = @min(locations.len, 4);
+        for (locations[0..max_locations]) |loc| {
+            const url = expandWeatherTemplate(arena, api_url_template, api_key, loc, "") catch continue;
+            var argv: std.ArrayList([]const u8) = .empty;
+            defer argv.deinit(arena);
+            const curl_base = [_][]const u8{
+                "curl", "--silent", "--show-error", "--fail", "--location", "--max-time", "5", url,
+            };
+            for (curl_base[0 .. curl_base.len - 1]) |arg| argv.append(arena, arg) catch break;
+            for (self.cfg.headers) |header| {
+                const hv = expandWeatherTemplate(arena, header.value, api_key, loc, "") catch continue;
+                argv.append(arena, "--header") catch break;
+                argv.append(arena, std.mem.print(newHeaderBuf(arena) catch break, "{s}: {s}", .{ header.name, hv }) catch break) catch break;
+            }
+            argv.append(arena, url) catch continue;
+            const body = runCmd(gpa, io, argv.items, 6000) catch continue;
+            defer gpa.free(body);
+            const extracted = extractJsonPathValue(arena, body, value_path) catch continue;
+            const v = extracted orelse continue;
+            const text = expandWeatherTemplate(arena, format, api_key, loc, v) catch continue;
+
+            if (out_len > 0) {
+                const sep = "  |  ";
+                if (out_len + sep.len + text.len > out_buf.len) break;
+                @memcpy(out_buf[out_len .. out_len + sep.len], sep);
+                out_len += sep.len;
+            }
+            if (out_len + text.len > out_buf.len) break;
+            @memcpy(out_buf[out_len .. out_len + text.len], text);
+            out_len += text.len;
+            got_any = true;
+        }
+        if (got_any) {
+            self.setValue(out_buf[0..out_len]);
+        } else {
+            self.setValue(self.cfg.placeholder orelse "--");
+        }
     }
 };
 
@@ -556,7 +639,13 @@ pub fn parseNmcliSsid(text: []const u8, device: ?[]const u8, out_ssid: []u8) ?[]
 
 // --- disk -------------------------------------------------------------------------
 
-pub fn parseDfPercent(text: []const u8) ?u8 {
+pub const DiskInfo = struct {
+    total: u64,
+    used: u64,
+    percent: u8,
+};
+
+pub fn parseDf(text: []const u8) ?DiskInfo {
     var last: ?[]const u8 = null;
     var lines = std.mem.splitScalar(u8, text, '\n');
     while (lines.next()) |raw| {
@@ -565,30 +654,62 @@ pub fn parseDfPercent(text: []const u8) ?u8 {
     }
     const line = last orelse return null;
     var toks = std.mem.tokenizeAny(u8, line, " \t");
+    var fields: [6][]const u8 = @splat("");
     var count: usize = 0;
-    var pct_tok: []const u8 = "";
     while (toks.next()) |tok| {
-        if (count == 4) pct_tok = tok;
+        if (count < fields.len) fields[count] = tok;
         count += 1;
     }
-    if (count < 5 or pct_tok.len == 0 or pct_tok[pct_tok.len - 1] != '%') return null;
+    if (count < 5) return null;
+    const total = std.fmt.parseInt(u64, fields[1], 10) catch return null;
+    const used = std.fmt.parseInt(u64, fields[2], 10) catch return null;
+    const pct_tok = fields[4];
+    if (pct_tok.len == 0 or pct_tok[pct_tok.len - 1] != '%') return null;
     const pct = std.fmt.parseInt(u8, pct_tok[0 .. pct_tok.len - 1], 10) catch return null;
-    return @min(pct, 100);
+    return .{ .total = total, .used = used, .percent = @min(pct, 100) };
+}
+
+pub fn parseDfPercent(text: []const u8) ?u8 {
+    return if (parseDf(text)) |info| info.percent else null;
 }
 
 // --- battery ----------------------------------------------------------------------
 
+pub const BatteryLevel = enum { critical, low, normal, high, full };
+
 pub const BatteryInfo = struct {
-    percent: u8,
-    charging: bool,
+    percent: ?u8 = null,
+    level: ?BatteryLevel = null,
+    charging: bool = false,
 };
 
-pub fn parseBattery(capacity_text: []const u8, status_text: []const u8) ?BatteryInfo {
-    const cap_trim = std.mem.trim(u8, capacity_text, " \t\r\n");
-    const pct = std.fmt.parseInt(u8, cap_trim, 10) catch return null;
+fn parseBatteryLevel(text: []const u8) ?BatteryLevel {
+    const s = std.mem.trim(u8, text, " \t\r\n");
+    if (std.ascii.eqlIgnoreCase(s, "critical")) return .critical;
+    if (std.ascii.eqlIgnoreCase(s, "low")) return .low;
+    if (std.ascii.eqlIgnoreCase(s, "normal")) return .normal;
+    if (std.ascii.eqlIgnoreCase(s, "high")) return .high;
+    if (std.ascii.eqlIgnoreCase(s, "full")) return .full;
+    return null;
+}
+
+pub fn parseBatteryInfo(capacity_text: ?[]const u8, level_text: ?[]const u8, status_text: []const u8) ?BatteryInfo {
+    var info: BatteryInfo = .{};
+    if (capacity_text) |cap| {
+        const trim = std.mem.trim(u8, cap, " \t\r\n");
+        if (std.fmt.parseInt(u8, trim, 10)) |pct| {
+            info.percent = @min(pct, 100);
+        } else |_| {}
+    }
+    if (level_text) |lvl| info.level = parseBatteryLevel(lvl);
+    if (info.percent == null and info.level == null) return null;
     const status = std.mem.trim(u8, status_text, " \t\r\n");
-    const charging = std.mem.startsWith(u8, status, "Charging");
-    return .{ .percent = @min(pct, 100), .charging = charging };
+    info.charging = std.mem.startsWith(u8, status, "Charging");
+    return info;
+}
+
+pub fn parseBattery(capacity_text: []const u8, status_text: []const u8) ?BatteryInfo {
+    return parseBatteryInfo(capacity_text, null, status_text);
 }
 
 // --- time -------------------------------------------------------------------------
@@ -815,6 +936,80 @@ pub fn localOffsetSeconds(io: Io, gpa: std.mem.Allocator) i32 {
     return parseTZifOffset(data, epoch) orelse 0;
 }
 
+fn expandWeatherTemplate(
+    allocator: std.mem.Allocator,
+    template: []const u8,
+    api_key: []const u8,
+    loc: config.WeatherLocation,
+    value: []const u8,
+) ![]u8 {
+    var out: Io.Writer.Allocating = .init(allocator);
+    errdefer out.deinit();
+    var i: usize = 0;
+    while (i < template.len) {
+        if (template[i] != '{') {
+            try out.writer.writeByte(template[i]);
+            i += 1;
+            continue;
+        }
+        const end = std.mem.findScalarPos(u8, template, i + 1, '}') orelse {
+            try out.writer.writeByte(template[i]);
+            i += 1;
+            continue;
+        };
+        const key = template[i + 1 .. end];
+        if (std.mem.eql(u8, key, "lat")) {
+            if (loc.lat) |v| try out.writer.print("{d}", .{v});
+        } else if (std.mem.eql(u8, key, "lon")) {
+            if (loc.lon) |v| try out.writer.print("{d}", .{v});
+        } else if (std.mem.eql(u8, key, "location")) {
+            try out.writer.writeAll(loc.query orelse loc.name);
+        } else if (std.mem.eql(u8, key, "api_key")) {
+            try out.writer.writeAll(api_key);
+        } else if (std.mem.eql(u8, key, "value")) {
+            try out.writer.writeAll(value);
+        } else {
+            try out.writer.writeAll(template[i .. end + 1]);
+        }
+        i = end + 1;
+    }
+    return out.toOwnedSlice();
+}
+
+fn extractJsonPathValue(allocator: std.mem.Allocator, json: []const u8, path: []const u8) !?[]const u8 {
+    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, json, .{});
+    var cur = parsed.value;
+    var parts = std.mem.splitScalar(u8, path, '.');
+    while (parts.next()) |part| {
+        if (part.len == 0) continue;
+        switch (cur) {
+            .object => |obj| cur = obj.get(part) orelse return null,
+            .array => |arr| {
+                const idx = std.fmt.parseInt(usize, part, 10) catch return null;
+                if (idx >= arr.items.len) return null;
+                cur = arr.items[idx];
+            },
+            else => return null,
+        }
+    }
+    return switch (cur) {
+        .string => |str| try allocator.dupe(u8, str),
+        .integer => |n| try std.mem.print(newValueBuf(allocator) catch return null, "{d}", .{n}),
+        .float => |f| try std.mem.print(newValueBuf(allocator) catch return null, "{d}", .{f}),
+        .bool => |b| try allocator.dupe(u8, if (b) "true" else "false"),
+        .number_string => |str| try allocator.dupe(u8, str),
+        else => null,
+    };
+}
+
+// Small helper allocators for fixed-size formatting buffers.
+fn newHeaderBuf(allocator: std.mem.Allocator) ![]u8 {
+    return try allocator.alloc(u8, 256);
+}
+fn newValueBuf(allocator: std.mem.Allocator) ![]u8 {
+    return try allocator.alloc(u8, 128);
+}
+
 // --- tests ------------------------------------------------------------------------
 
 test "cpu parsing and delta usage" {
@@ -888,12 +1083,16 @@ test "df percent and battery parsing" {
     try std.testing.expect(parseDfPercent("garbage") == null);
 
     const b = parseBattery("85\n", "Charging\n").?;
-    try std.testing.expectEqual(@as(u8, 85), b.percent);
+    try std.testing.expectEqual(@as(?u8, 85), b.percent);
     try std.testing.expect(b.charging);
     const b2 = parseBattery("12\n", "Discharging\n").?;
-    try std.testing.expectEqual(@as(u8, 12), b2.percent);
+    try std.testing.expectEqual(@as(?u8, 12), b2.percent);
     try std.testing.expect(!b2.charging);
     try std.testing.expect(parseBattery("bad", "Full") == null);
+    const lvl = parseBatteryInfo(null, "Low\n", "Discharging\n").?;
+    try std.testing.expectEqual(@as(?u8, null), lvl.percent);
+    try std.testing.expectEqual(@as(?BatteryLevel, .low), lvl.level);
+    try std.testing.expect(!lvl.charging);
     try std.testing.expectEqual(State.warning, stateLow(15, 20, 10));
     try std.testing.expectEqual(State.critical, stateLow(8, 20, 10));
 }
@@ -990,4 +1189,25 @@ test "TZif offset parsing from synthetic v2 file" {
     data[body + 14] = 0;
     try std.testing.expectEqual(@as(?i32, 3600), parseTZifOffset(&data, 100));
     try std.testing.expectEqual(@as(?i32, null), parseTZifOffset("nope", 100));
+}
+
+test "weather template expansion and JSON path extraction" {
+    const gpa = std.testing.allocator;
+    var arena_inst = std.heap.ArenaAllocator.init(gpa);
+    defer arena_inst.deinit();
+    const a = arena_inst.allocator();
+    const loc: config.WeatherLocation = .{ .name = "Lisbon", .lat = 38.7, .lon = -9.1 };
+    const url = try expandWeatherTemplate(a, "https://x/?lat={lat}&lon={lon}&q={location}&k={api_key}", "secret", loc, "");
+    try std.testing.expectEqualStrings("https://x/?lat=38.7&lon=-9.1&q=Lisbon&k=secret", url);
+    const fmt = try expandWeatherTemplate(a, "{location}: {value}°C", "", loc, "21.5");
+    try std.testing.expectEqualStrings("Lisbon: 21.5°C", fmt);
+
+    const json =
+        \\{"current":{"temperature_2m":18.7,"code":3},"list":[{"v":"ok"}]}
+    ;
+    const v1 = (try extractJsonPathValue(a, json, "current.temperature_2m")).?;
+    try std.testing.expectEqualStrings("18.7", v1);
+    const v2 = (try extractJsonPathValue(a, json, "list.0.v")).?;
+    try std.testing.expectEqualStrings("ok", v2);
+    try std.testing.expect((try extractJsonPathValue(a, json, "missing.path")) == null);
 }

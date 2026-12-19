@@ -226,6 +226,7 @@ pub fn dispatch(
                     const popup_kind: popup.Kind = switch (kind) {
                         .calendar => .calendar,
                         .volume => .volume,
+                        .disk => .disk,
                     };
                     outcome.popup_request = makePopupRequest(io, gpa, env, cfg, popup_kind, centre);
                 },
