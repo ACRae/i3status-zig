@@ -786,6 +786,8 @@ fn finalizeUpowerDevice(
     level: ?BatteryLevel,
 ) void {
     if (list.count >= max_batteries) return;
+    // Skip synthetic UPower entries such as DisplayDevice (no native-path/model).
+    if (native_path.len == 0) return;
     const is_bluez = std.mem.startsWith(u8, native_path, "/org/bluez/");
     if (percentage == null and level == null) return;
     const id_src = if (native_path.len > 0) native_path else model;
@@ -1474,6 +1476,11 @@ test "UPower BlueZ battery parsing and sysfs fallback" {
         \\  state:                discharging
         \\  battery-level:        low
         \\  percentage:           10% (should be ignored)
+        \\
+        \\Device: /org/freedesktop/UPower/devices/DisplayDevice
+        \\  power supply:         no
+        \\  warning-level:        none
+        \\  percentage:           0%
         \\Daemon:
         \\  on-battery: no
     ;
