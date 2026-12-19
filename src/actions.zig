@@ -320,17 +320,17 @@ test "split-block popup anchor is stable across icon/value clicks" {
         .button = 1,
         .x = 1560,
         .relative_x = 10,
-        .width = 36,
+        .width = 46,
     };
     const value_event: protocol.ClickEvent = .{
         .name = "sound",
         .button = 1,
-        .x = 1600,
+        .x = 1610,
         .relative_x = 14,
         .width = 56,
     };
-    try std.testing.expectApproxEqAbs(@as(f64, 1596), logicalCenter(sound_block, icon_event), 0.001);
-    try std.testing.expectApproxEqAbs(@as(f64, 1596), logicalCenter(sound_block, value_event), 0.001);
+    try std.testing.expectApproxEqAbs(@as(f64, 1601), logicalCenter(sound_block, icon_event), 0.001);
+    try std.testing.expectApproxEqAbs(@as(f64, 1601), logicalCenter(sound_block, value_event), 0.001);
 
     const single_event: protocol.ClickEvent = .{
         .name = "time",

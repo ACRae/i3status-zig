@@ -75,8 +75,10 @@ antialiasing, fractional glyph positions, single-paragraph layout).
 
 Fixed widths: icon and value are emitted as adjacent blocks with the same `name`/click
 action, `separator = false`, `separator_block_width = 0`, and per-slot `min_width`/`align`
-(configurable). This keeps the value column fixed even when the icon changes width (e.g. the
-two-glyph muted icon).
+(configurable via `icon_width`/`value_width`; single blocks use `min_width`). Defaults are
+calibrated for JetBrains Mono at bar size 10.5: icons 28px (sound 46px for the two-glyph
+muted icon), cpu/sound value 56px, memory 156px, net 160px, keyboard 36px, time 148px. If
+text or fonts grow, increase the widths in the config so blocks never shift.
 
 ## Configuration (ZON)
 

@@ -145,8 +145,8 @@ pub fn defaultIcon(kind: Kind) ?[]const u8 {
 
 pub fn defaultIconWidth(kind: Kind) u32 {
     return switch (kind) {
-        .cpu, .memory, .net, .battery, .disk, .weather => 24,
-        .sound => 36,
+        .cpu, .memory, .net, .battery, .disk, .weather => 28,
+        .sound => 46, // must fit the two-glyph muted icon (43px at 10.5 Pango)
         .keyboard, .time => 0,
     };
 }
@@ -154,14 +154,14 @@ pub fn defaultIconWidth(kind: Kind) u32 {
 pub fn defaultValueWidth(kind: Kind) u32 {
     return switch (kind) {
         .cpu => 56,
-        .memory => 148,
-        .net => 140,
+        .memory => 156, // fits "16GiB/16GiB(100%) " (~152px)
+        .net => 160, // fits 17-char SSID (~143px)
         .sound => 56,
         .battery => 56,
         .disk => 96,
         .weather => 96,
         .keyboard => 36,
-        .time => 140,
+        .time => 148, // fits " Sat 19/12 17:36 " (~143px)
     };
 }
 
