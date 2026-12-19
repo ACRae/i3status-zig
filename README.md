@@ -66,8 +66,9 @@ Default built-in blocks: `cpu`, `memory`, `net` (`wlp7s0`), `sound`, `keyboard`,
 Additional block kinds available when added to config: `disk` (`df`, left click opens the
 all-disks usage popup), `battery` (auto-scans `/sys/class/power_supply` for every `type=Battery`
 device and adds Bluetooth/BlueZ batteries from `upower -d` — mouse, keyboard, laptop, etc.;
-optional `.battery = "name"` pins one sysfs device; bar shows the worst/lowest device and left
-click lists all devices with name, level/percent and status), and
+optional `.battery = "name"` pins one sysfs device; UPower entries also act as a fallback if a
+sysfs device transiently misses a scan; bar shows the worst/lowest device and left click lists
+all devices with name, level/percent and status), and
 `weather` (HTTP API configured with URL/credentials/headers/locations; placeholder until
 `api_url`/`value_path` and a location are configured).
 

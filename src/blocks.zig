@@ -786,13 +786,21 @@ fn finalizeUpowerDevice(
     level: ?BatteryLevel,
 ) void {
     if (list.count >= max_batteries) return;
-    if (!std.mem.startsWith(u8, native_path, "/org/bluez/")) return;
+    const is_bluez = std.mem.startsWith(u8, native_path, "/org/bluez/");
     if (percentage == null and level == null) return;
+    const id_src = if (native_path.len > 0) native_path else model;
+    const id_base = if (std.mem.lastIndexOfScalar(u8, id_src, '/')) |idx| id_src[idx + 1 ..] else id_src;
+    if (!is_bluez) {
+        // UPower also mirrors sysfs/HID++ devices; keep the sysfs entry when
+        // present and only use UPower as a fallback if sysfs missed it.
+        var i: usize = 0;
+        while (i < list.count) : (i += 1) {
+            if (std.mem.eql(u8, list.devices[i].id(), id_base)) return;
+        }
+    }
     var dev: BatteryDevice = .{
         .info = .{ .percent = percentage, .level = level, .charging = false },
     };
-    const id_src = if (native_path.len > 0) native_path else model;
-    const id_base = if (std.mem.lastIndexOfScalar(u8, id_src, '/')) |idx| id_src[idx + 1 ..] else id_src;
     const id_n = @min(id_base.len, dev.id_buf.len);
     @memcpy(dev.id_buf[0..id_n], id_base[0..id_n]);
     dev.id_len = id_n;
@@ -865,10 +873,12 @@ pub fn parseUpowerBatteries(list: *BatteryList, text: []const u8) void {
             state_len = @min(val.len, state_buf.len);
             @memcpy(state_buf[0..state_len], val[0..state_len]);
         } else if (std.mem.eql(u8, key, "percentage")) {
-            if (std.mem.findScalar(u8, val, '%')) |pct_idx| {
-                if (std.fmt.parseInt(u8, val[0..pct_idx], 10)) |pct| {
-                    percentage = @min(pct, 100);
-                } else |_| {}
+            if (std.mem.find(u8, val, "should be ignored") == null) {
+                if (std.mem.findScalar(u8, val, '%')) |pct_idx| {
+                    if (std.fmt.parseInt(u8, val[0..pct_idx], 10)) |pct| {
+                        percentage = @min(pct, 100);
+                    } else |_| {}
+                }
             }
         } else if (std.mem.eql(u8, key, "battery-level")) {
             level = parseBatteryLevel(val);
@@ -1450,7 +1460,7 @@ test "battery ranking picks lowest/worst device" {
     try std.testing.expectEqual(@as(u8, 80), batteryScore(list.devices[0].info));
 }
 
-test "UPower BlueZ battery parsing" {
+test "UPower BlueZ battery parsing and sysfs fallback" {
     const sample =
         \\Device: /org/freedesktop/UPower/devices/keyboard_dev_D3_A5_4E_38_24_AA
         \\  native-path:          /org/bluez/hci0/dev_D3_A5_4E_38_24_AA
@@ -1462,15 +1472,30 @@ test "UPower BlueZ battery parsing" {
         \\  native-path:          hidpp_battery_0
         \\  model:                Logitech M720 Triathlon
         \\  state:                discharging
-        \\  percentage:           10%
+        \\  battery-level:        low
+        \\  percentage:           10% (should be ignored)
         \\Daemon:
         \\  on-battery: no
     ;
-    var list: BatteryList = .{ .devices = undefined };
-    parseUpowerBatteries(&list, sample);
-    try std.testing.expectEqual(@as(usize, 1), list.count);
-    try std.testing.expectEqualStrings("Keychron B6 Pro", list.devices[0].name());
-    try std.testing.expectEqual(@as(?u8, 100), list.devices[0].info.percent);
-    try std.testing.expectEqualStrings("Unknown", list.devices[0].status());
-    try std.testing.expectEqualStrings("dev_D3_A5_4E_38_24_AA", list.devices[0].id());
+    // Empty list: UPower fallback includes both the sysfs-less mouse and BlueZ keyboard.
+    var fallback: BatteryList = .{ .devices = undefined };
+    parseUpowerBatteries(&fallback, sample);
+    try std.testing.expectEqual(@as(usize, 2), fallback.count);
+    try std.testing.expectEqualStrings("Keychron B6 Pro", fallback.devices[0].name());
+    try std.testing.expectEqual(@as(?u8, 100), fallback.devices[0].info.percent);
+    try std.testing.expectEqualStrings("Unknown", fallback.devices[0].status());
+    try std.testing.expectEqualStrings("dev_D3_A5_4E_38_24_AA", fallback.devices[0].id());
+    try std.testing.expectEqualStrings("hidpp_battery_0", fallback.devices[1].id());
+    try std.testing.expectEqual(@as(?BatteryLevel, .low), fallback.devices[1].info.level);
+    try std.testing.expectEqualStrings("Discharging", fallback.devices[1].status());
+
+    // Existing sysfs entry: UPower does not duplicate it; only BlueZ is appended.
+    var with_sysfs: BatteryList = .{ .devices = undefined };
+    with_sysfs.devices[0] = .{ .info = .{ .level = .low } };
+    @memcpy(with_sysfs.devices[0].id_buf[0.."hidpp_battery_0".len], "hidpp_battery_0");
+    with_sysfs.devices[0].id_len = "hidpp_battery_0".len;
+    with_sysfs.count = 1;
+    parseUpowerBatteries(&with_sysfs, sample);
+    try std.testing.expectEqual(@as(usize, 2), with_sysfs.count);
+    try std.testing.expectEqualStrings("Keychron B6 Pro", with_sysfs.devices[1].name());
 }
