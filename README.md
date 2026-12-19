@@ -121,7 +121,7 @@ All fields are optional; missing fields use the defaults below.
         .border = "#585b70",
         .calendar = .{ .width = 216, .height = 206, .week_start = .monday },
         .volume = .{ .sink = null, .width = 72, .height = 210, .rail_width = 4, .knob_width = 20, .knob_height = 8 },
-        .wifi = .{ .width = 560, .row_height = 24, .max_rows = 12, .refresh_interval_ms = 1000, .rescan_interval_ms = 10000 },
+        .wifi = .{ .width = 392, .row_height = 24, .margin = 8, .max_rows = 8, .refresh_interval_ms = 1000, .rescan_interval_ms = 10000 },
     },
     .blocks = .{
         .{

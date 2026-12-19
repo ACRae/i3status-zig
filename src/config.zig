@@ -145,10 +145,10 @@ pub const BatteryConfig = struct {
 };
 
 pub const WifiConfig = struct {
-    width: i32 = 560,
+    width: i32 = 392,
     row_height: i32 = 24,
-    margin: i32 = 10,
-    max_rows: u32 = 12,
+    margin: i32 = 8,
+    max_rows: u32 = 8,
     refresh_interval_ms: u32 = 1000,
     rescan_interval_ms: u32 = 10000,
     prompt: []const u8 = "wifi > ",
