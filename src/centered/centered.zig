@@ -387,14 +387,21 @@ pub const Manager = struct {
         return rect.width;
     }
 
-    fn synthesizeClick(self: *Manager, raw_button: u32) void {
-        const state = self.state orelse return;
-        const button: i32 = switch (raw_button) {
+    /// Maps a Wayland/evdev mouse button to swaybar's X11 button number
+    /// (same mapping as swaybar's event_to_x11_button; 0 = unmapped).
+    pub fn x11Button(raw_button: u32) i32 {
+        return switch (raw_button) {
             272 => 1, // BTN_LEFT
-            273 => 3, // BTN_RIGHT
             274 => 2, // BTN_MIDDLE
-            else => return,
+            273 => 3, // BTN_RIGHT
+            275 => 8, // BTN_SIDE
+            276 => 9, // BTN_EXTRA
+            else => 0,
         };
+    }
+
+    fn synthesizeClick(self: *Manager, button: i32, raw_event: i32) void {
+        const state = self.state orelse return;
         const ow = self.output_width orelse blk: {
             const q = self.queryOutputWidth() orelse 1920;
             self.output_width = q;
@@ -409,7 +416,7 @@ pub const Manager = struct {
             .name = config.effectiveName(cfg),
             .instance = cfg.instance,
             .button = button,
-            .event = @intCast(raw_button),
+            .event = raw_event,
             .x = center - w / 2.0 + px,
             .y = py,
             .relative_x = px,
@@ -474,9 +481,22 @@ pub const Manager = struct {
                 },
                 wayland.msg.pointer_button => {
                     if (ev.payload.len < 16) return;
-                    const button = std.mem.readInt(u32, ev.payload[8..12], .little);
+                    const raw = std.mem.readInt(u32, ev.payload[8..12], .little);
                     const state = std.mem.readInt(u32, ev.payload[12..16], .little);
-                    if (state == 1) self.synthesizeClick(button);
+                    if (state == 1) self.synthesizeClick(x11Button(raw), @intCast(raw));
+                },
+                wayland.msg.pointer_axis => {
+                    if (ev.payload.len < 12) return;
+                    const axis = std.mem.readInt(u32, ev.payload[4..8], .little);
+                    const value = readFixed(ev.payload[8..12]);
+                    if (value == 0) return;
+                    const button: i32 = if (axis == 0)
+                        (if (value < 0) 4 else 5) // wheel up / down
+                    else if (axis == 1)
+                        (if (value < 0) 6 else 7) // wheel left / right
+                    else
+                        return;
+                    self.synthesizeClick(button, 0);
                 },
                 else => {},
             }
@@ -500,3 +520,12 @@ pub const Manager = struct {
         }
     }
 };
+
+test "centered click button mapping matches swaybar X11 buttons" {
+    try std.testing.expectEqual(@as(i32, 1), Manager.x11Button(272));
+    try std.testing.expectEqual(@as(i32, 2), Manager.x11Button(274));
+    try std.testing.expectEqual(@as(i32, 3), Manager.x11Button(273));
+    try std.testing.expectEqual(@as(i32, 8), Manager.x11Button(275));
+    try std.testing.expectEqual(@as(i32, 9), Manager.x11Button(276));
+    try std.testing.expectEqual(@as(i32, 0), Manager.x11Button(999));
+}

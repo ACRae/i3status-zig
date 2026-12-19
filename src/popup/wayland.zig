@@ -57,6 +57,7 @@ pub const msg = struct {
     pub const pointer_leave: u16 = 1;
     pub const pointer_motion: u16 = 2;
     pub const pointer_button: u16 = 3;
+    pub const pointer_axis: u16 = 4;
 
     pub const keyboard_keymap: u16 = 0;
     pub const keyboard_enter: u16 = 1;

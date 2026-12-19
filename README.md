@@ -170,9 +170,12 @@ Per-block fields: `kind`, `name`, `instance`, `interval_ms`, `icon`, `icon_width
 `info`/`warning`/`critical`, `device`, `sink`, `mount`, `battery`, `lat`, `lon`,
 `placeholder`, and `clicks`.
 
-Click actions: each click entry has `button` (1 left, 2 middle, 3 right), and either `cmd`
-(run via `/bin/sh -c` with the geometry env vars below) or `action` (`.{ .popup = .volume }`,
-`.{ .popup = .calendar }` or `.layout_next`). External commands are spawned detached and reaped off the output loop.
+Click actions: each click entry has `button` (X11 button number: 1 left, 2 middle, 3 right,
+4–7 wheel, 8/9 side/extra; `0` matches any button), and either `cmd` (run via `/bin/sh -c`
+with the geometry env vars below) or `action` (`.{ .popup = .volume }`,
+`.{ .popup = .calendar }` or `.layout_next`). Custom `cmd` scripts work for any matching
+button on normal and centered blocks. External commands are spawned detached and reaped off
+the output loop.
 Default mapping: time left-click opens the native calendar, sound left-click opens the native
 volume widget, sound right-click opens `pavucontrol`, keyboard left-click switches layout.
 
