@@ -81,6 +81,7 @@ pub const Widget = struct {
     layout: config.DiskConfig = .{},
     entries: [max_entries]Entry = undefined,
     count: usize = 0,
+    hover_row: ?usize = null,
 
     pub fn init(io: Io, gpa: std.mem.Allocator, layout: *const config.DiskConfig) Widget {
         var w = Widget{ .layout = layout.* };
@@ -144,6 +145,30 @@ pub const Widget = struct {
         };
     }
 
+    fn rowAt(self: *const Widget, px: i32, py: i32) ?usize {
+        const layout = &self.layout;
+        if (self.count == 0) return null;
+        if (px < layout.margin or px >= layout.width - layout.margin) return null;
+        const rows_y = layout.margin;
+        const rows_h = @as(i32, @intCast(self.count)) * layout.row_height;
+        if (py < rows_y or py >= rows_y + rows_h) return null;
+        const row: usize = @intCast(@divTrunc(py - rows_y, layout.row_height));
+        return if (row < self.count) row else null;
+    }
+
+    pub fn pointerMotion(self: *Widget, px: i32, py: i32) bool {
+        const row = self.rowAt(px, py);
+        if (row == self.hover_row) return false;
+        self.hover_row = row;
+        return true;
+    }
+
+    pub fn pointerLeave(self: *Widget) bool {
+        if (self.hover_row == null) return false;
+        self.hover_row = null;
+        return true;
+    }
+
     fn rgba(color: ui.Rgb) ui.Rgba {
         return .{ .r = color.r, .g = color.g, .b = color.b };
     }
@@ -186,6 +211,10 @@ pub const Widget = struct {
         while (i < self.count) : (i += 1) {
             const e = &self.entries[i];
             const row_y = layout.margin + @as(i32, @intCast(i)) * layout.row_height;
+            const row_hovered = self.hover_row != null and self.hover_row.? == i;
+            if (row_hovered) {
+                canvas.fillRect(layout.margin, row_y, layout.width - layout.margin * 2, layout.row_height, palette.surface0);
+            }
 
             const name_ext = canvas.measureText(e.name());
             const num_ext = canvas.measureText(num_slices[i]);
@@ -196,7 +225,7 @@ pub const Widget = struct {
 
             const bar_x = bar_left;
             const bar_y = row_y + @divTrunc(layout.row_height - layout.bar_height, 2);
-            canvas.fillRect(bar_x, bar_y, bar_w, layout.bar_height, palette.surface0);
+            canvas.fillRect(bar_x, bar_y, bar_w, layout.bar_height, if (row_hovered) palette.surface1 else palette.surface0);
             const fill_w: i32 = @intCast(@divTrunc(@as(i64, e.percent) * bar_w + 50, 100));
             if (fill_w > 0) canvas.fillRect(bar_x, bar_y, fill_w, layout.bar_height, palette.accent);
             canvas.frameRect(.{ .x = bar_x, .y = bar_y, .w = bar_w, .h = layout.bar_height }, palette.surface2);

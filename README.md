@@ -247,6 +247,13 @@ Successful connections keep the widget open showing `Connected to SSID`. There i
 row; `wifi-menu` remains available as an external `cmd` if wanted. Keyboard text uses the
 compositor's xkb keymap/layout via xkbcommon.
 
+### Hover feedback
+
+All native popup widgets (calendar, volume, disk, battery, Wi-Fi) track pointer motion and
+highlight what is under the cursor: calendar buttons/day cells, volume rail + knob, disk and
+battery rows, and Wi-Fi rows. The status bar blocks themselves cannot receive hover events —
+swaybar/i3bar only forwards click events, not pointer motion.
+
 ### Native popup widgets
 
 The `.calendar` and `.volume` actions open hard-edged (square, no curves) Wayland

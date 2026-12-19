@@ -91,11 +91,15 @@ const month_names = [_][]const u8{
 const weekday_names_monday = [_][]const u8{ "Mo", "Tu", "We", "Th", "Fr", "Sa", "Su" };
 const weekday_names_sunday = [_][]const u8{ "Su", "Mo", "Tu", "We", "Th", "Fr", "Sa" };
 
+pub const Hover = enum { none, prev, next, title, day };
+
 pub const Widget = struct {
     layout: config.CalendarConfig = .{},
     today: Date = .{ .year = 1970, .month = 1, .day = 1 },
     view_year: i32 = 1970,
     view_month: u8 = 1,
+    hover: Hover = .none,
+    hover_day: u8 = 0,
 
     pub fn init(io: Io, gpa: std.mem.Allocator, layout: *const config.CalendarConfig) Widget {
         const today = currentLocalDate(io, gpa);
@@ -114,17 +118,21 @@ pub const Widget = struct {
         canvas.fill(palette.base);
         canvas.frameRect(.{ .x = 0, .y = 0, .w = layout.width, .h = layout.height }, palette.surface2);
 
-        canvas.fillRect(prev.x, prev.y, prev.w, prev.h, palette.surface0);
-        canvas.frameRect(prev, palette.surface2);
+        canvas.fillRect(prev.x, prev.y, prev.w, prev.h, if (self.hover == .prev) palette.surface1 else palette.surface0);
+        canvas.frameRect(prev, if (self.hover == .prev) palette.accent else palette.surface2);
         canvas.drawTextCentered(prev.x + @divTrunc(prev.w, 2), prev.y, "<", palette.text);
 
-        canvas.fillRect(next.x, next.y, next.w, next.h, palette.surface0);
-        canvas.frameRect(next, palette.surface2);
+        canvas.fillRect(next.x, next.y, next.w, next.h, if (self.hover == .next) palette.surface1 else palette.surface0);
+        canvas.frameRect(next, if (self.hover == .next) palette.accent else palette.surface2);
         canvas.drawTextCentered(next.x + @divTrunc(next.w, 2), next.y, ">", palette.text);
 
         var title_buf: [64]u8 = undefined;
         const title = std.mem.print(&title_buf, "{s} {d}", .{ month_names[self.view_month - 1], self.view_year }) catch "";
-        canvas.drawTextCentered(@divTrunc(layout.width, 2), layout.header_y, title, palette.text);
+        if (self.hover == .title) {
+            const tr = titleRect(layout);
+            canvas.fillRect(tr.x, tr.y, tr.w, tr.h, palette.surface0);
+        }
+        canvas.drawTextCentered(@divTrunc(layout.width, 2), layout.header_y, title, if (self.hover == .title) palette.accent else palette.text);
 
         const names = if (layout.week_start == .monday) &weekday_names_monday else &weekday_names_sunday;
         var col: usize = 0;
@@ -147,8 +155,11 @@ pub const Widget = struct {
             const y = layout.grid_y + @as(i32, @intCast(row)) * layout.cell_h;
             const is_today = self.view_year == self.today.year and
                 self.view_month == self.today.month and day == self.today.day;
+            const is_hovered = self.hover == .day and self.hover_day == day;
             if (is_today) {
                 canvas.fillRect(x + 2, y + 2, layout.cell_w - 4, layout.cell_h - 4, palette.accent);
+            } else if (is_hovered) {
+                canvas.fillRect(x + 2, y + 2, layout.cell_w - 4, layout.cell_h - 4, palette.surface0);
             }
             var day_buf: [8]u8 = undefined;
             const day_str = std.mem.print(&day_buf, "{d}", .{day}) catch "";
@@ -156,11 +167,62 @@ pub const Widget = struct {
         }
     }
 
+    fn dayAt(self: *const Widget, px: i32, py: i32) ?u8 {
+        const layout = &self.layout;
+        const grid_w = layout.cell_w * 7;
+        const grid_h = layout.cell_h * 6;
+        if (px < layout.grid_x or px >= layout.grid_x + grid_w) return null;
+        if (py < layout.grid_y or py >= layout.grid_y + grid_h) return null;
+        const col: usize = @intCast(@divTrunc(px - layout.grid_x, layout.cell_w));
+        const row: usize = @intCast(@divTrunc(py - layout.grid_y, layout.cell_h));
+        const first_days = daysFromCivil(.{ .year = self.view_year, .month = self.view_month, .day = 1 });
+        const monday_offset = weekdayMonday(first_days);
+        const offset: usize = if (layout.week_start == .monday) monday_offset else (monday_offset + 1) % 7;
+        const cell = row * 7 + col;
+        if (cell < offset) return null;
+        const day = cell - offset + 1;
+        const count: usize = daysInMonth(self.view_year, self.view_month);
+        if (day > count) return null;
+        return @intCast(day);
+    }
+
     fn shiftMonth(self: *Widget, delta: i32) bool {
         const next = addMonths(self.view_year, self.view_month, delta);
         if (next.year == self.view_year and next.month == self.view_month) return false;
         self.view_year = next.year;
         self.view_month = next.month;
+        if (self.hover == .day) {
+            self.hover = .none;
+            self.hover_day = 0;
+        }
+        return true;
+    }
+
+    /// Updates hover state from pointer motion; returns true when the
+    /// highlighted element changed and a redraw is needed.
+    pub fn pointerMotion(self: *Widget, px: i32, py: i32) bool {
+        var new_hover: Hover = .none;
+        var new_day: u8 = 0;
+        if (prevRect(&self.layout).contains(px, py)) {
+            new_hover = .prev;
+        } else if (nextRect(&self.layout).contains(px, py)) {
+            new_hover = .next;
+        } else if (titleRect(&self.layout).contains(px, py)) {
+            new_hover = .title;
+        } else if (self.dayAt(px, py)) |day| {
+            new_hover = .day;
+            new_day = day;
+        }
+        if (new_hover == self.hover and new_day == self.hover_day) return false;
+        self.hover = new_hover;
+        self.hover_day = new_day;
+        return true;
+    }
+
+    pub fn pointerLeave(self: *Widget) bool {
+        if (self.hover == .none) return false;
+        self.hover = .none;
+        self.hover_day = 0;
         return true;
     }
 
@@ -172,6 +234,10 @@ pub const Widget = struct {
             const changed = self.view_year != self.today.year or self.view_month != self.today.month;
             self.view_year = self.today.year;
             self.view_month = self.today.month;
+            if (self.hover == .day) {
+                self.hover = .none;
+                self.hover_day = 0;
+            }
             return changed;
         }
         return false;
@@ -231,4 +297,28 @@ test "calendar widget buttons and title hit testing" {
     try std.testing.expectEqual(@as(u8, 12), w.view_month);
     try std.testing.expect(w.key(106));
     try std.testing.expectEqual(@as(u8, 1), w.view_month);
+}
+
+test "calendar widget hover tracks buttons, title and day cells" {
+    const today: Date = .{ .year = 2026, .month = 12, .day = 19 };
+    var w: Widget = .{ .today = today, .view_year = today.year, .view_month = today.month };
+    const next = nextRect(&w.layout);
+    try std.testing.expect(w.pointerMotion(next.x + 5, next.y + 5));
+    try std.testing.expectEqual(Hover.next, w.hover);
+    try std.testing.expect(!w.pointerMotion(next.x + 5, next.y + 5));
+    const prev = prevRect(&w.layout);
+    try std.testing.expect(w.pointerMotion(prev.x + 5, prev.y + 5));
+    try std.testing.expectEqual(Hover.prev, w.hover);
+    const title = titleRect(&w.layout);
+    try std.testing.expect(w.pointerMotion(title.x + 5, title.y + 5));
+    try std.testing.expectEqual(Hover.title, w.hover);
+    // First weekday cell row (December 2026 starts on Tuesday -> Monday cell empty).
+    const day_x = w.layout.grid_x + w.layout.cell_w + 5;
+    const day_y = w.layout.grid_y + 5;
+    try std.testing.expect(w.pointerMotion(day_x, day_y));
+    try std.testing.expectEqual(Hover.day, w.hover);
+    try std.testing.expectEqual(@as(u8, 1), w.hover_day);
+    try std.testing.expect(w.pointerLeave());
+    try std.testing.expectEqual(Hover.none, w.hover);
+    try std.testing.expect(!w.pointerLeave());
 }

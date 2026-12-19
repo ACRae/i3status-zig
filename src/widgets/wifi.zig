@@ -264,6 +264,7 @@ pub const Widget = struct {
     filter_len: usize = 0,
     selected: usize = 0,
     scroll: usize = 0,
+    hover_pos: ?usize = null,
 
     password_mode: bool = false,
     password_ssid_buf: [ssid_cap]u8 = undefined,
@@ -583,14 +584,32 @@ pub const Widget = struct {
         return .{};
     }
 
-    pub fn pointerPress(self: *Widget, px: i32, py: i32) bool {
-        _ = px;
+    fn rowAt(self: *const Widget, px: i32, py: i32) ?usize {
+        if (px < self.layout.margin or px >= self.layout.width - self.layout.margin) return null;
         const rows_y = self.layout.margin + self.layout.row_height * 2;
         const row_area_h = @as(i32, @intCast(self.layout.max_rows)) * self.layout.row_height;
-        if (py < rows_y or py >= rows_y + row_area_h) return false;
+        if (py < rows_y or py >= rows_y + row_area_h) return null;
         const row: usize = @intCast(@divTrunc(py - rows_y, self.layout.row_height));
         const pos = self.scroll + row;
-        if (pos >= self.visibleCount()) return false;
+        if (pos >= self.visibleCount()) return null;
+        return pos;
+    }
+
+    pub fn pointerMotion(self: *Widget, px: i32, py: i32) bool {
+        const pos = self.rowAt(px, py);
+        if (pos == self.hover_pos) return false;
+        self.hover_pos = pos;
+        return true;
+    }
+
+    pub fn pointerLeave(self: *Widget) bool {
+        if (self.hover_pos == null) return false;
+        self.hover_pos = null;
+        return true;
+    }
+
+    pub fn pointerPress(self: *Widget, px: i32, py: i32) bool {
+        const pos = self.rowAt(px, py) orelse return false;
         self.selected = pos;
         self.ensureScroll();
         self.activateSelected();
@@ -773,6 +792,8 @@ pub const Widget = struct {
             const row_y = rows_y0 + @as(i32, @intCast(row)) * layout.row_height;
             if (pos == self.selected) {
                 canvas.fillRect(layout.margin, row_y, layout.width - layout.margin * 2, layout.row_height, palette.surface1);
+            } else if (self.hover_pos != null and self.hover_pos.? == pos) {
+                canvas.fillRect(layout.margin, row_y, layout.width - layout.margin * 2, layout.row_height, palette.surface0);
             }
             const base_y = row_y + 2;
             if (net.in_use) canvas.drawTextAt(@floatFromInt(layout.margin), @floatFromInt(base_y), marker_text, accent);
@@ -830,4 +851,24 @@ test "wifi key input: filter, arrows, Esc and password mode" {
     try std.testing.expectEqual(@as(usize, 1), w.password_len);
     try std.testing.expect(!w.key(key_esc, "").close);
     try std.testing.expect(!w.password_mode);
+}
+
+test "wifi widget hover row hit testing" {
+    var w: Widget = .{ .io = std.testing.io, .gpa = std.testing.allocator, .layout = .{} };
+    var net: Network = .{};
+    const ssid = "TestNet";
+    @memcpy(net.ssid_buf[0..ssid.len], ssid);
+    net.ssid_len = ssid.len;
+    w.networks[0] = net;
+    w.count = 1;
+    const x = w.layout.margin + 5;
+    const y = w.layout.margin + w.layout.row_height * 2 + 5;
+    try std.testing.expect(w.pointerMotion(x, y));
+    try std.testing.expectEqual(@as(?usize, 0), w.hover_pos);
+    try std.testing.expect(!w.pointerMotion(x + 1, y + 1));
+    try std.testing.expect(w.pointerMotion(x, 0));
+    try std.testing.expectEqual(@as(?usize, null), w.hover_pos);
+    try std.testing.expect(w.pointerMotion(x, y));
+    try std.testing.expect(w.pointerLeave());
+    try std.testing.expectEqual(@as(?usize, null), w.hover_pos);
 }

@@ -17,6 +17,15 @@ fn trackRect(layout: *const config.VolumeConfig) ui.Rect {
     };
 }
 
+fn hitRect(layout: *const config.VolumeConfig) ui.Rect {
+    return .{
+        .x = @divTrunc(layout.width, 2) - @divTrunc(layout.knob_width, 2) - 4,
+        .y = layout.rail_y - layout.knob_height,
+        .w = layout.knob_width + 8,
+        .h = layout.rail_h + layout.knob_height * 2,
+    };
+}
+
 pub fn volumePercentForY(layout: *const config.VolumeConfig, py: i32) u8 {
     const track = trackRect(layout);
     const rel = std.math.clamp(py - track.y, 0, track.h);
@@ -49,6 +58,7 @@ pub const Widget = struct {
     pending_volume: ?u8 = null,
     last_apply_ms: i64 = 0,
     dragging: bool = false,
+    hovered: bool = false,
     sound_dirty: bool = false,
 
     pub fn init(io: Io, gpa: std.mem.Allocator, layout: *const config.VolumeConfig, sound_sink: ?[]const u8) Widget {
@@ -125,7 +135,8 @@ pub const Widget = struct {
         canvas.drawTextCentered(@divTrunc(layout.width, 2), layout.percent_y, pct_text, palette.text);
 
         // Slim vertical rail; knob travels top (100%) to bottom (0%).
-        canvas.fillRect(track.x, track.y, track.w, track.h, palette.surface0);
+        const active = self.hovered or self.dragging;
+        canvas.fillRect(track.x, track.y, track.w, track.h, if (active) palette.surface1 else palette.surface0);
         const knob_travel = track.h - layout.knob_height;
         const knob_offset: i32 = @intCast(@divTrunc(@as(i64, 100 - self.percent) * knob_travel + 50, 100));
         const knob_y = track.y + knob_offset;
@@ -134,42 +145,63 @@ pub const Widget = struct {
             canvas.fillRect(track.x, filled_top, track.w, track.y + track.h - filled_top, palette.accent);
         }
         const knob_x = @divTrunc(layout.width, 2) - @divTrunc(layout.knob_width, 2);
-        canvas.fillRect(knob_x, knob_y, layout.knob_width, layout.knob_height, palette.text);
-        canvas.frameRect(.{ .x = knob_x, .y = knob_y, .w = layout.knob_width, .h = layout.knob_height }, palette.surface2);
+        canvas.fillRect(knob_x, knob_y, layout.knob_width, layout.knob_height, if (active) palette.accent else palette.text);
+        canvas.frameRect(.{ .x = knob_x, .y = knob_y, .w = layout.knob_width, .h = layout.knob_height }, if (active) palette.text else palette.surface2);
     }
 
     /// Returns true when the visual state changed and needs a redraw.
     pub fn pointerPress(self: *Widget, px: i32, py: i32) bool {
-        const layout = &self.layout;
-        const track = trackRect(layout);
-        const hit = ui.Rect{
-            .x = @divTrunc(layout.width, 2) - @divTrunc(layout.knob_width, 2) - 4,
-            .y = track.y - layout.knob_height,
-            .w = layout.knob_width + 8,
-            .h = track.h + layout.knob_height * 2,
-        };
-        if (!hit.contains(px, py)) return false;
-        self.dragging = true;
-        return self.updateFromPointer(py, false);
+        if (!hitRect(&self.layout).contains(px, py)) return false;
+        var changed = false;
+        if (!self.hovered) {
+            self.hovered = true;
+            changed = true;
+        }
+        if (!self.dragging) {
+            self.dragging = true;
+            changed = true;
+        }
+        if (self.updateFromPointer(py, false)) changed = true;
+        return changed;
     }
 
-    /// Returns true when drag motion changed the visual state.
+    /// Updates hover/drag state from pointer motion; returns true when the
+    /// visual state changed.
     pub fn pointerMotion(self: *Widget, px: i32, py: i32) bool {
-        _ = px;
-        if (!self.dragging) return false;
-        return self.updateFromPointer(py, false);
+        var changed = false;
+        const hover_now = self.dragging or hitRect(&self.layout).contains(px, py);
+        if (hover_now != self.hovered) {
+            self.hovered = hover_now;
+            changed = true;
+        }
+        if (self.dragging and self.updateFromPointer(py, false)) changed = true;
+        return changed;
     }
 
-    pub fn pointerRelease(self: *Widget) void {
-        if (!self.dragging) return;
-        self.dragging = false;
-        self.maybeApply(true);
+    pub fn pointerRelease(self: *Widget, px: i32, py: i32) bool {
+        const was_dragging = self.dragging;
+        if (was_dragging) {
+            self.dragging = false;
+            self.maybeApply(true);
+        }
+        const hover_now = hitRect(&self.layout).contains(px, py);
+        const hover_changed = hover_now != self.hovered;
+        self.hovered = hover_now;
+        return was_dragging or hover_changed;
     }
 
-    pub fn pointerLeave(self: *Widget) void {
-        if (!self.dragging) return;
-        self.dragging = false;
-        self.maybeApply(true);
+    pub fn pointerLeave(self: *Widget) bool {
+        var changed = false;
+        if (self.dragging) {
+            self.dragging = false;
+            self.maybeApply(true);
+            changed = true;
+        }
+        if (self.hovered) {
+            self.hovered = false;
+            changed = true;
+        }
+        return changed;
     }
 };
 
@@ -183,4 +215,16 @@ test "vertical volume slider hit math is clamped to 0..100" {
     try std.testing.expectEqual(@as(u8, 0), volumePercentForY(&layout, track.y + track.h));
     try std.testing.expectEqual(@as(u8, 0), volumePercentForY(&layout, 1000));
     try std.testing.expectEqual(@as(u8, 50), volumePercentForY(&layout, track.y + @divTrunc(track.h, 2)));
+}
+
+test "volume widget hover enters, stays and leaves the rail hit area" {
+    const layout: config.VolumeConfig = .{};
+    var w: Widget = .{ .io = std.testing.io, .gpa = std.testing.allocator, .layout = layout };
+    const hit = hitRect(&layout);
+    try std.testing.expect(w.pointerMotion(hit.x + 2, hit.y + 2));
+    try std.testing.expect(w.hovered);
+    try std.testing.expect(!w.pointerMotion(hit.x + 3, hit.y + 3));
+    try std.testing.expect(w.pointerMotion(0, 0));
+    try std.testing.expect(!w.hovered);
+    try std.testing.expect(!w.pointerLeave());
 }

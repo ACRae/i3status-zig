@@ -426,21 +426,42 @@ pub const Manager = struct {
     }
 
     fn handlePointerRelease(self: *Manager) void {
+        var changed = false;
         if (self.widget) |*w| {
             switch (w.*) {
-                .volume => |*vol| vol.pointerRelease(),
+                .volume => |*vol| changed = vol.pointerRelease(self.pointer_x, self.pointer_y),
                 .calendar, .disk, .battery, .wifi => {},
             }
         }
+        if (changed) self.draw();
+    }
+
+    fn handlePointerMove(self: *Manager) void {
+        var changed = false;
+        if (self.widget) |*w| {
+            switch (w.*) {
+                .calendar => |*cal| changed = cal.pointerMotion(self.pointer_x, self.pointer_y),
+                .volume => |*vol| changed = vol.pointerMotion(self.pointer_x, self.pointer_y),
+                .disk => |*disk| changed = disk.pointerMotion(self.pointer_x, self.pointer_y),
+                .battery => |*bat| changed = bat.pointerMotion(self.pointer_x, self.pointer_y),
+                .wifi => |*wifi| changed = wifi.pointerMotion(self.pointer_x, self.pointer_y),
+            }
+        }
+        if (changed) self.draw();
     }
 
     fn handlePointerLeave(self: *Manager) void {
+        var changed = false;
         if (self.widget) |*w| {
             switch (w.*) {
-                .volume => |*vol| vol.pointerLeave(),
-                .calendar, .disk, .battery, .wifi => {},
+                .calendar => |*cal| changed = cal.pointerLeave(),
+                .volume => |*vol| changed = vol.pointerLeave(),
+                .disk => |*disk| changed = disk.pointerLeave(),
+                .battery => |*bat| changed = bat.pointerLeave(),
+                .wifi => |*wifi| changed = wifi.pointerLeave(),
             }
         }
+        if (changed) self.draw();
     }
 
     fn handleEvent(self: *Manager, ev: wayland.Event) !void {
@@ -482,6 +503,7 @@ pub const Manager = struct {
                     const sy = readFixed(ev.payload[12..16]);
                     self.pointer_x = @intFromFloat(@round(sx));
                     self.pointer_y = @intFromFloat(@round(sy));
+                    self.handlePointerMove();
                 },
                 wayland.msg.pointer_motion => {
                     if (ev.payload.len < 12) return;
@@ -489,14 +511,7 @@ pub const Manager = struct {
                     const sy = readFixed(ev.payload[8..12]);
                     self.pointer_x = @intFromFloat(@round(sx));
                     self.pointer_y = @intFromFloat(@round(sy));
-                    var changed = false;
-                    if (self.widget) |*w| {
-                        switch (w.*) {
-                            .volume => |*vol| changed = vol.pointerMotion(self.pointer_x, self.pointer_y),
-                            .calendar, .disk, .battery, .wifi => {},
-                        }
-                    }
-                    if (changed) self.draw();
+                    self.handlePointerMove();
                 },
                 wayland.msg.pointer_leave => self.handlePointerLeave(),
                 wayland.msg.pointer_button => {
