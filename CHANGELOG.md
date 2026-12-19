@@ -5,6 +5,8 @@
 - Redesign the removable-storage popup: add a `Removable storage` title bar and show each
   partition as a three-line tree row (name, size/filesystem, full mount path or `Unmounted`)
   under its physical device header with the single device-level Mount/Unmount button.
+- Close the removable-storage popup automatically after unmounting when no removable devices
+  remain.
 
 ## v0.1.4 — 2026-12-19
 

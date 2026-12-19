@@ -190,6 +190,8 @@ pub const Widget = struct {
     status_buf: [status_cap]u8 = undefined,
     status_len: usize = 0,
     removable_dirty: bool = false,
+    close_if_empty: bool = false,
+    close_requested: bool = false,
 
     pub fn init(io: Io, gpa: std.mem.Allocator, layout: *const config.RemovableConfig) Widget {
         var w = Widget{ .io = io, .gpa = gpa, .layout = layout.* };
@@ -257,6 +259,10 @@ pub const Widget = struct {
         const dirty = self.removable_dirty;
         self.removable_dirty = false;
         return dirty;
+    }
+
+    pub fn shouldClose(self: *const Widget) bool {
+        return self.close_requested;
     }
 
     fn busyAction(self: *const Widget) bool {
@@ -438,11 +444,22 @@ pub const Widget = struct {
                     if (self.hover_entry) |h| {
                         if (h >= self.list.count) self.hover_entry = null;
                     }
+                    if (self.close_if_empty) {
+                        self.close_if_empty = false;
+                        if (self.list.count == 0) self.close_requested = true;
+                    }
                     changed = true;
                 },
-                .mount_device, .unmount_device => {
+                .mount_device => {
                     self.copyStatus(job.statusText());
                     self.removable_dirty = true;
+                    self.last_refresh_ms = -1;
+                    changed = true;
+                },
+                .unmount_device => {
+                    self.copyStatus(job.statusText());
+                    self.removable_dirty = true;
+                    self.close_if_empty = true;
                     self.last_refresh_ms = -1;
                     changed = true;
                 },
@@ -729,4 +746,20 @@ test "removable widget groups partitions under a device header" {
     try std.testing.expectEqual(@as(?usize, 0), w.buttonAt(button_x + 5, row_y + 10));
     try std.testing.expectEqual(@as(?usize, null), w.buttonAt(button_x + 5, row_y + w.layout.row_height + 10));
     try std.testing.expectEqual(@as(?usize, null), w.buttonAt(button_x + 5, row_y + w.layout.row_height + w.partitionHeight() + 10));
+}
+
+test "removable widget requests close after last device unmounts" {
+    var w: Widget = .{
+        .io = std.testing.io,
+        .gpa = std.testing.allocator,
+        .last_refresh_ms = 1000,
+    };
+    w.close_if_empty = true;
+    const job = try std.testing.allocator.create(Job);
+    job.* = .{ .io = std.testing.io, .gpa = std.testing.allocator, .kind = .refresh };
+    job.done.store(true, .release);
+    w.job = job;
+    try std.testing.expect(w.tick(1000));
+    try std.testing.expect(w.shouldClose());
+    try std.testing.expectEqual(@as(usize, 0), w.list.count);
 }

@@ -669,17 +669,21 @@ pub const Manager = struct {
 
     pub fn tick(self: *Manager, now_ms: i64) void {
         if (!self.active) return;
+        var close_popup = false;
         if (self.widget) |*w| {
             switch (w.*) {
                 .wifi => |*wifi| {
                     if (wifi.tick(now_ms)) self.draw();
                 },
                 .removable => |*rem| {
-                    if (rem.tick(now_ms)) self.draw();
+                    const changed = rem.tick(now_ms);
+                    close_popup = rem.shouldClose();
+                    if (changed and !close_popup) self.draw();
                 },
                 else => {},
             }
         }
+        if (close_popup) self.closePopup();
     }
 
     /// Blocks until the popup is closed (used by the `--calendar` keybind helper).

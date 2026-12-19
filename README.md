@@ -268,7 +268,8 @@ three lines per partition: name, size/filesystem, and the full mount path (or `U
 The popup status line shows operation progress and errors. `Mount` mounts all unmounted
 mountable partitions of that device; `Unmount` unmounts all mounted partitions of the device
 and then powers off the parent disk with `udisksctl power-off`. If any unmount fails (e.g.
-busy), the device is not powered off and the error appears in the popup status line. Wheel
+busy), the device is not powered off and the error appears in the popup status line. When
+unmounting removes the last removable device, the popup closes automatically. Wheel
 scrolling moves through entries beyond the visible area. Requires `lsblk` and `udisksctl`
 (udisks2). Partition rows are informational; only device buttons highlight on hover.
 
