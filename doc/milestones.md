@@ -158,11 +158,11 @@ Deliverables implemented and live-tested:
 
 ## M9 — Battery, disk popup, configurable weather (done)
 
-* Battery: auto-scans all `/sys/class/power_supply` devices with `type=Battery`; optional
-  `.battery` pins one. Bar shows lowest/worst device using numeric `capacity` or
+* Battery: auto-scans all `/sys/class/power_supply` devices with `type=Battery` and adds
+  BlueZ/Bluetooth batteries from `upower -d`; optional `.battery` pins one sysfs device. Bar shows lowest/worst device using numeric `capacity` or
   `capacity_level` fallback (Critical/Low/Normal/High/Full). Left click opens a list of device
-  model/name, value and status. Live config shows the M720 mouse (`Low`, Discharging) and its
-  popup row.
+  model/name, value and status. Live config lists both the M720 mouse (`Low`, Discharging) and Keychron B6 Pro
+  (`100%`, Unknown via BlueZ).
 * Disk: block remains opt-in (`mount = "/"`); live config enables `/`, and left click opens the
   all-disks popup listing `/`, `/boot`, `/mnt/Seagate_HDD1T` (duplicate `/nix/store` bind mount
   skipped) with name, usage bar and used/total percent.

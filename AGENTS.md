@@ -64,7 +64,7 @@ src/widgets/        native widget modules
   calendar.zig      calendar widget (date math, month grid, hit testing)
   volume.zig        vertical volume widget (wpctl, slim rail, hit testing)
   disk.zig          disk usage widget (all local disks, deduped)
-  battery.zig       battery list widget (all type=Battery devices)
+  battery.zig       battery list widget (sysfs + UPower BlueZ batteries)
 src/centered/       unique top-center layer-shell bar item (`.centered = true`)
 build.zig(+.zon)    build; `zig build test` runs unit tests
 flake.nix           package (zigStdenv + zig.hook, ReleaseSafe) and dev shell

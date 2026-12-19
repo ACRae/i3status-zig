@@ -777,6 +777,106 @@ fn readBatteryDevice(io: Io, gpa: std.mem.Allocator, base: []const u8, id: []con
     return dev;
 }
 
+fn finalizeUpowerDevice(
+    list: *BatteryList,
+    native_path: []const u8,
+    model: []const u8,
+    state: []const u8,
+    percentage: ?u8,
+    level: ?BatteryLevel,
+) void {
+    if (list.count >= max_batteries) return;
+    if (!std.mem.startsWith(u8, native_path, "/org/bluez/")) return;
+    if (percentage == null and level == null) return;
+    var dev: BatteryDevice = .{
+        .info = .{ .percent = percentage, .level = level, .charging = false },
+    };
+    const id_src = if (native_path.len > 0) native_path else model;
+    const id_base = if (std.mem.lastIndexOfScalar(u8, id_src, '/')) |idx| id_src[idx + 1 ..] else id_src;
+    const id_n = @min(id_base.len, dev.id_buf.len);
+    @memcpy(dev.id_buf[0..id_n], id_base[0..id_n]);
+    dev.id_len = id_n;
+    const name = if (model.len > 0) model else id_base;
+    const name_n = @min(name.len, dev.name_buf.len);
+    @memcpy(dev.name_buf[0..name_n], name[0..name_n]);
+    dev.name_len = name_n;
+
+    const status = if (std.ascii.eqlIgnoreCase(state, "charging"))
+        "Charging"
+    else if (std.ascii.eqlIgnoreCase(state, "discharging"))
+        "Discharging"
+    else if (std.ascii.eqlIgnoreCase(state, "fully-charged"))
+        "Full"
+    else if (std.ascii.eqlIgnoreCase(state, "pending-charge"))
+        "Pending"
+    else if (std.ascii.eqlIgnoreCase(state, "empty"))
+        "Empty"
+    else
+        "Unknown";
+    const st_n = @min(status.len, dev.status_buf.len);
+    @memcpy(dev.status_buf[0..st_n], status[0..st_n]);
+    dev.status_len = st_n;
+    dev.info.charging = std.ascii.eqlIgnoreCase(state, "charging");
+    list.devices[list.count] = dev;
+    list.count += 1;
+}
+
+/// Parses `upower -d` output and appends BlueZ (Bluetooth) battery devices.
+pub fn parseUpowerBatteries(list: *BatteryList, text: []const u8) void {
+    var native_buf: [160]u8 = undefined;
+    var native_len: usize = 0;
+    var model_buf: [128]u8 = undefined;
+    var model_len: usize = 0;
+    var state_buf: [32]u8 = undefined;
+    var state_len: usize = 0;
+    var percentage: ?u8 = null;
+    var level: ?BatteryLevel = null;
+    var active = false;
+
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |raw| {
+        const line = std.mem.trim(u8, raw, " \t\r");
+        if (std.mem.startsWith(u8, line, "Device:")) {
+            if (active) finalizeUpowerDevice(list, native_buf[0..native_len], model_buf[0..model_len], state_buf[0..state_len], percentage, level);
+            active = true;
+            native_len = 0;
+            model_len = 0;
+            state_len = 0;
+            percentage = null;
+            level = null;
+            continue;
+        }
+        if (!active) continue;
+        if (std.mem.startsWith(u8, line, "Daemon:")) {
+            finalizeUpowerDevice(list, native_buf[0..native_len], model_buf[0..model_len], state_buf[0..state_len], percentage, level);
+            active = false;
+            break;
+        }
+        const colon = std.mem.findScalar(u8, line, ':') orelse continue;
+        const key = std.mem.trim(u8, line[0..colon], " \t");
+        const val = std.mem.trim(u8, line[colon + 1 ..], " \t");
+        if (std.mem.eql(u8, key, "native-path")) {
+            native_len = @min(val.len, native_buf.len);
+            @memcpy(native_buf[0..native_len], val[0..native_len]);
+        } else if (std.mem.eql(u8, key, "model")) {
+            model_len = @min(val.len, model_buf.len);
+            @memcpy(model_buf[0..model_len], val[0..model_len]);
+        } else if (std.mem.eql(u8, key, "state")) {
+            state_len = @min(val.len, state_buf.len);
+            @memcpy(state_buf[0..state_len], val[0..state_len]);
+        } else if (std.mem.eql(u8, key, "percentage")) {
+            if (std.mem.findScalar(u8, val, '%')) |pct_idx| {
+                if (std.fmt.parseInt(u8, val[0..pct_idx], 10)) |pct| {
+                    percentage = @min(pct, 100);
+                } else |_| {}
+            }
+        } else if (std.mem.eql(u8, key, "battery-level")) {
+            level = parseBatteryLevel(val);
+        }
+    }
+    if (active) finalizeUpowerDevice(list, native_buf[0..native_len], model_buf[0..model_len], state_buf[0..state_len], percentage, level);
+}
+
 pub fn scanBatteries(io: Io, gpa: std.mem.Allocator, pin: ?[]const u8) BatteryList {
     var list: BatteryList = .{ .devices = undefined };
     if (pin) |target| {
@@ -815,6 +915,11 @@ pub fn scanBatteries(io: Io, gpa: std.mem.Allocator, pin: ?[]const u8) BatteryLi
             list.count += 1;
         }
     }
+    // BlueZ/Bluetooth batteries are exposed through UPower, not sysfs.
+    if (runCmd(gpa, io, &.{ "upower", "-d" }, 1000)) |upower_out| {
+        defer gpa.free(upower_out);
+        parseUpowerBatteries(&list, upower_out);
+    } else |_| {}
     return list;
 }
 
@@ -1343,4 +1448,29 @@ test "battery ranking picks lowest/worst device" {
     try std.testing.expectEqual(@as(?BatteryLevel, .critical), worst.info.level);
     try std.testing.expectEqual(@as(u8, 0), batteryScore(list.devices[2].info));
     try std.testing.expectEqual(@as(u8, 80), batteryScore(list.devices[0].info));
+}
+
+test "UPower BlueZ battery parsing" {
+    const sample =
+        \\Device: /org/freedesktop/UPower/devices/keyboard_dev_D3_A5_4E_38_24_AA
+        \\  native-path:          /org/bluez/hci0/dev_D3_A5_4E_38_24_AA
+        \\  model:                Keychron B6 Pro
+        \\  state:                unknown
+        \\  percentage:           100%
+        \\
+        \\Device: /org/freedesktop/UPower/devices/mouse_hidpp_battery_0
+        \\  native-path:          hidpp_battery_0
+        \\  model:                Logitech M720 Triathlon
+        \\  state:                discharging
+        \\  percentage:           10%
+        \\Daemon:
+        \\  on-battery: no
+    ;
+    var list: BatteryList = .{ .devices = undefined };
+    parseUpowerBatteries(&list, sample);
+    try std.testing.expectEqual(@as(usize, 1), list.count);
+    try std.testing.expectEqualStrings("Keychron B6 Pro", list.devices[0].name());
+    try std.testing.expectEqual(@as(?u8, 100), list.devices[0].info.percent);
+    try std.testing.expectEqualStrings("Unknown", list.devices[0].status());
+    try std.testing.expectEqualStrings("dev_D3_A5_4E_38_24_AA", list.devices[0].id());
 }
