@@ -207,7 +207,9 @@ with the geometry env vars below) or `action` (`.{ .widget = .volume }`,
 `.{ .widget = .calendar }`, `.{ .widget = .disk }`, `.{ .widget = .battery }`,
 `.{ .widget = .wifi }` or `.layout_next`). Custom `cmd` scripts work for any matching button
 on normal and centered blocks. External commands are spawned detached and reaped off the
-output loop.
+output loop, and are single-instance per command string: while a command is still running,
+clicking its action again does nothing (implemented with an advisory `flock` lock in
+`$XDG_RUNTIME_DIR`). Closing the command releases the lock for the next click.
 Default mapping: net left-click opens the native Wi-Fi widget, time left-click opens the
 native calendar, sound left-click opens the native volume widget, sound right-click opens
 `pavucontrol`, and keyboard left-click switches layout. Disk and battery left-click actions

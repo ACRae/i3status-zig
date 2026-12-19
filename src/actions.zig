@@ -77,9 +77,39 @@ fn spawnDetached(io: Io, options: std.process.SpawnOptions) !void {
     reaper.detach();
 }
 
+fn lockHash(command: []const u8) u64 {
+    var h: u64 = 14695981039346656037;
+    for (command) |b| {
+        h ^= b;
+        h *%= 1099511628211;
+    }
+    return h;
+}
+
+fn actionLockPath(buf: []u8, env_map: *const std.process.Environ.Map, command: []const u8) []const u8 {
+    const dir = env_map.get("XDG_RUNTIME_DIR") orelse "/tmp";
+    return std.mem.print(buf, "{s}/i3status-zig-{d}-action-{x}.lock", .{
+        dir,
+        std.os.linux.getuid(),
+        lockHash(command),
+    }) catch "/tmp/i3status-zig-action.lock";
+}
+
 fn spawnExternalCommand(io: Io, env_map: *const std.process.Environ.Map, command: []const u8) !void {
+    var lock_buf: [512]u8 = undefined;
+    const lock_path = actionLockPath(&lock_buf, env_map, command);
+    // Hold an advisory lock for the lifetime of the action command so repeated
+    // clicks on the same action do not spawn duplicate instances. The lock
+    // lives in a separate `flock` process, so it also survives a bar restart.
     try spawnDetached(io, .{
-        .argv = &.{ "/bin/sh", "-c", command },
+        .argv = &.{
+            "/bin/sh",
+            "-c",
+            "exec flock -n \"$1\" /bin/sh -c \"$2\"",
+            "i3status-zig",
+            lock_path,
+            command,
+        },
         .stdin = .ignore,
         .stdout = .ignore,
         .stderr = .ignore,
@@ -243,6 +273,24 @@ pub fn dispatch(
 }
 
 // --- tests ------------------------------------------------------------------------
+
+test "action lock path is stable per command in the runtime dir" {
+    const gpa = std.testing.allocator;
+    var parent: std.process.Environ.Map = .init(gpa);
+    defer parent.deinit();
+    try parent.put("XDG_RUNTIME_DIR", "/run/user/1000");
+
+    var b1: [512]u8 = undefined;
+    var b2: [512]u8 = undefined;
+    var b3: [512]u8 = undefined;
+    const p1 = actionLockPath(&b1, &parent, "foot -e btop");
+    const p2 = actionLockPath(&b2, &parent, "foot -e btop");
+    const p3 = actionLockPath(&b3, &parent, "pavucontrol");
+    try std.testing.expectEqualStrings(p1, p2);
+    try std.testing.expect(!std.mem.eql(u8, p1, p3));
+    try std.testing.expect(std.mem.startsWith(u8, p1, "/run/user/1000/i3status-zig-"));
+    try std.testing.expect(std.mem.endsWith(u8, p1, ".lock"));
+}
 
 test "action env exposes I3S geometry variables" {
     const gpa = std.testing.allocator;

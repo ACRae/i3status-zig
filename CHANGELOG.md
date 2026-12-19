@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Make external click commands single-instance per command string using an advisory `flock`
+  lock held for the command's lifetime; repeated clicks while the command is still running
+  (for example the CPU `foot -e btop` action) are ignored without spawning duplicates.
+
 ## v0.1.2 — 2026-12-19
 
 - Remove the hardcoded language-name fallback table for keyboard layout codes. Layout codes

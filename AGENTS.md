@@ -18,6 +18,8 @@ never solved natively:
 * **Built-in keyboard-layout block** deriving the short code (PT/US) from sway's
   `xkb_layout` and active layout index, with no manual mapping table.
 * **No proxy/wrapper script**: swaybar's `status_command` is i3status-zig directly.
+* **Single-instance click actions**: external `cmd` actions hold an advisory `flock` for the
+  command's lifetime so repeated clicks do not open duplicate instances.
 
 The North Star:
 
