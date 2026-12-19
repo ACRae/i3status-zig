@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.1 — 2026-12-19
 
 - Set cursor shape explicitly through `wp_cursor_shape_manager_v1` on native surfaces
   (default arrow over non-interactive areas, pointer hand over interactive popup items and the
