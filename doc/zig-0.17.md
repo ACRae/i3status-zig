@@ -299,6 +299,27 @@ Formatters: `{s}` strings, `{d}` integers, `{t}` enum/error tag, `{x}` hex, `{f}
 * `b.addRunArtifact(exe)`; `b.addTest(.{ .root_module = exe.root_module })`.
 * `b.pathList(&.{ "src" })` for `b.addFmt(.{ .paths = … })`.
 
+## Additional verified notes from i3status-zig
+
+* **Procfs files**: `std.Io.Dir.cwd().readFileAlloc(io, "/proc/stat", gpa, …)` returns an
+  empty slice because the file's stat size is 0. Open the file and use a streaming reader:
+  `var f = try dir.openFile(io, path, .{}); defer f.close(io); var buf: [4096]u8 = undefined;
+  var r = f.readerStreaming(io, &buf); return r.interface.allocRemaining(gpa, .limited(n));`
+  This also works for regular files such as `/etc/localtime`.
+* **Process timeout**: `std.process.run(..., .timeout = …)` takes `Io.Timeout` with a
+  `Clock.Duration`, constructed as
+  `.{ .duration = .{ .raw = Io.Duration.fromMilliseconds(ms), .clock = .awake } }`.
+  `Io.Duration.fromMilliseconds` alone is only for `io.sleep(duration, clock)`.
+* **Unicode escapes**: Zig string literals use braces: `"\u{f026}"`, not `"\uf026"`.
+* **Reserved names**: `align` is a keyword; a struct field must be quoted (`@"align"`) or
+  named differently (config uses `text_align`, JSON emits `"align"`).
+* **`std.mem.print`** returns `error{NoSpaceLeft}![]u8`; use `try`/`catch`. `std.json.Stringify`
+  with `.options = .{ .whitespace = .minified }` (the default) is convenient for block JSON
+  and escaping strings.
+* **`parseFromSlice` ownership**: when the result is a `std.json.Value` used only inside a
+  helper, `defer parsed.deinit()`; when returning slices into the parsed tree (e.g. keyboard
+  layout names), parse into a caller-owned arena that outlives the returned slices.
+
 ## Probe
 
 `tools/zig_probe.zig` is a hermetic `zig test` file covering the APIs above: entry-point

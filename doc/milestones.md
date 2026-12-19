@@ -13,10 +13,10 @@ day-to-day loop.
 | Milestone | Deliverable | Acceptance check | Status |
 |---|---|---|---|
 | M0 | Repo scaffold and handover docs | `zig build`, `zig build test`, probe pass; docs/plan/handover present | **done** |
-| M1 | i3bar protocol loop | swaybar shows blocks from i3status-zig; updates stream correctly; clicks arrive on stdin | planned |
-| M2 | Keyboard-layout block (sway IPC) | PT/US code follows `xkb_layout`/active layout without `sway-kb-label`; click switches layout | planned |
-| M3 | Core blocks and theme parity | cpu, memory, net, sound, time with Catppuccin/Nerd Font look matching current bar | planned |
-| M4 | Fixed widths, click geometry, calendar | No layout shift on mute/CPU 100%; `calendar` anchored from native click geometry; proxy removed | planned |
+| M1 | i3bar protocol loop | swaybar shows blocks from i3status-zig; updates stream correctly; clicks arrive on stdin | **done** |
+| M2 | Keyboard-layout block (sway IPC) | PT/US code follows `xkb_layout`/active layout without `sway-kb-label`; click switches layout | **done** |
+| M3 | Core blocks and theme parity | cpu, memory, net, sound, time with Catppuccin/Nerd Font look matching current bar | **done** |
+| M4 | Fixed widths, click geometry, calendar | No layout shift on mute/CPU 100%; `calendar` anchored from native click geometry; proxy removed | **done** (live bar verified; old helper scripts remain on disk, unreferenced) |
 | M5 | Polish, packaging, release | CLI/config/errors, live bar check, `nix build` clean, README/docs, tag | planned |
 
 ## M0 — Repo scaffold and handover docs (done)
@@ -71,19 +71,21 @@ custom persistent script; clicking the block switches layout; `sway-kb-label` ca
 
 Deliverables:
 
-* `src/config.zig`: configuration file (format decided in M1/M3; see D4) for blocks, theme
-  colors, icons, intervals, click commands, fixed widths.
+* `src/config.zig`: ZON configuration file (format decided in D4) for blocks, theme colors,
+  icons, intervals, click commands, fixed widths.
 * Blocks with parity for the current bar: cpu (20/60/90 thresholds, `foot -e btop` click),
   memory, net (`wlp7s0`, icon + SSID, `wifi-menu` click), sound (volume/mute, `pavucontrol`
-  click), time (`%a %d/%m %R`), keyboard layout; custom block if cheap.
+  click), time (`%a %d/%m %R`), keyboard layout; plus battery (sysfs, disabled by default
+  until configured), disk (`df`, disabled by default until configured) and weather
+  (placeholder in v1; `lat`/`lon` parsed but unused; see D13/D14).
 * Theme: Catppuccin Mocha colors, Nerd Font `awesome4` glyphs, transparent idle background,
   state backgrounds info/good/warning/critical with dark foreground, separator disabled.
 * Data sources chosen and documented (proc/sysfs vs child tools; timeouts/caching).
 * Tests: block text/format/state mapping from synthetic inputs; config parsing.
 
 Acceptance: bar looks like the current i3status-rust bar (same order, glyphs, colors,
-formats, clicks); no jq/swaymsg subprocess in keyboard layout; existing click scripts
-(btop, pavucontrol, wifi-menu) work.
+formats, clicks) and battery/disk/weather render correctly; no jq/swaymsg subprocess in
+keyboard layout; existing click scripts (btop, pavucontrol, wifi-menu) work.
 
 ## M4 — Fixed widths, click geometry, calendar
 
@@ -123,7 +125,7 @@ code; tag v0.1.0 published.
 
 ## Deferred work / TODO
 
-* Multi-output calendar anchoring (click event lacks output id; need a strategy).
+* Multi-output calendar anchoring (v1 uses the focused output; click events lack an output id).
+* Weather data source/provider (the block is a placeholder for now).
 * In-process Wayland calendar popup (separate project; gsimplecal is the v1 answer).
 * Exact centred clock (swaybar limitation; only possible with a swaybar patch or spacer hack).
-* Battery/disk/weather blocks (not in current bar; add only if requested).

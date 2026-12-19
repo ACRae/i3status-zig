@@ -93,45 +93,34 @@ Yes, with two corrections:
    right-aligned from the output's right edge and the i3bar protocol has no block positioning;
    it stays dropped unless swaybar itself is patched.
 
-## Open questions to settle before/while coding M1
+## Decisions settled before M1
 
-1. **Config format**: ZON (`std.zon.parse` in 0.17, comments, no deps), JSON (`std.json`), or a
-   tiny custom format? The current config is TOML (i3status-rust); the new project needs its
-   own config style. ZON is the natural Zig-native choice; JSON is more familiar. Decide and
-   document in `doc/plan.md` D4.
-2. **Block scope for v1**: cpu, memory, net, sound (volume/muted), keyboard layout, time;
-   custom blocks? battery? Keep only what the current bar shows. What are the defaults and
-   exact formats/icons (Nerd Font `awesome4` glyphs as in the current config)?
-3. **Fixed-width design**: per-block `min_width` in pixels + `align`. The pixel widths depend on
-   the bar font (`JetBrainsMono Nerd Font 10.5`); `min_width` values must be calibrated and
-   configurable (the old wrapper used CPU 80 px, sound 90 px). How to handle icon glyph width
-   changes (muted icon is 2 glyphs) — consistent icon choice, padding text, or separate icon
-   and value sub-widths inside one block? Note swaybar can only align the block's single
-   `full_text`; fixed sub-columns need markup/padding tricks or separate adjacent blocks with
-   their own `min_width`/`align` and `separator = false`, `separator_block_width = 0`.
-4. **Click actions model**: built-in actions (calendar toggle/anchor, keyboard layout switch,
-   maybe command shortcuts) vs generic command with geometry exported as env vars
-   (`I3S_BLOCK_NAME`, `I3S_BUTTON`, `I3S_X`, `I3S_Y`, `I3S_RELATIVE_X`, `I3S_RELATIVE_Y`,
-   `I3S_WIDTH`, `I3S_HEIGHT`, `I3S_CENTER_X`). Likely both: generic command for existing
-   scripts (btop, pavucontrol, wifi-menu) and a built-in calendar action.
-5. **Sway IPC**: implement the raw sway IPC protocol over `$SWAYSOCK` (magic `i3-ipc`, 32-bit
-   lengths/type, JSON payload) for `GET_INPUTS`, `SUBSCRIBE ["input"]`, `GET_OUTPUTS`,
-   `GET_TREE`, `RUN_COMMAND`; avoids spawning `swaymsg`/`jq` per refresh. Decide how to handle
-   multiple keyboards / no sway socket / test hermeticity.
-6. **Sound/network data sources without C deps**: `pactl`/`wpctl` subprocess vs reading
-   PipeWire/Pulse API (C, not allowed) — probably `pactl get-sink-volume`/`get-sink-mute` or
-   `wpctl get-volume @DEFAULT_AUDIO_SINK@`; net SSID via `nmcli` or `/proc/net/wireless` + `iw`;
-   CPU/memory from `/proc/stat` and `/proc/meminfo`. Discuss and choose per block.
-7. **Calendar multi-output anchoring**: click event `x` is output-local; the popup needs the
-   clicked output's origin. Single monitor now (`focused` output works); with multiple outputs
-   the click event has no output id — decide a strategy (focused output, seat/cursor via sway
-   IPC, or document single-output limitation).
-8. **Refresh model**: per-block intervals with a single timer poll loop (poll stdin + next
-   deadline) vs fixed tick. Time every 5 s in current config; cpu/memory/sound/net intervals to
-   choose.
-9. **Nix packaging**: flake package/devShell scaffolded; add home-manager/NixOS module only if
-   useful (user runs sway `status_command` from `~/.config/sway/config`, which inherits the
-   session PATH and does not need the portal/systemd workarounds zingthingtray needed).
+1. **Config format**: ZON (`std.zon.parse`, comments allowed, no deps).
+2. **Block scope for v1**: cpu, memory, net (`wlp7s0`), sound, keyboard layout, time, plus
+   battery, disk and weather. Existing blocks keep the current formats/icons
+   (Nerd Font `awesome4` glyphs)/thresholds/actions; all configurable.
+3. **Fixed-width design**: per-block `min_width` px + `align`, calibrated/configurable;
+   varying-width icons (e.g. muted) handled by splitting icon and value into adjacent
+   fixed-width sub-blocks with `separator = false`, `separator_block_width = 0` (both carry
+   the block `name`/action).
+4. **Click actions model**: generic per-block/button command with `I3S_*` geometry env vars
+   (block name/instance, button, event, x/y, relative x/y, width, height, scale, center x)
+   plus built-in calendar toggle/anchor and layout-switch actions.
+5. **Sway IPC**: raw IPC over `$SWAYSOCK` (magic `i3-ipc`, 32-bit lengths/type, JSON) for
+   `GET_INPUTS`, `SUBSCRIBE ["input"]`, `GET_OUTPUTS`, `GET_TREE`, `RUN_COMMAND`; layout codes
+   from `xkb_layout` with a small fallback mapping from `xkb_layout_names`; reconnect if sway
+   restarts; hermetic tests with fake payloads.
+6. **Data sources without C deps**: cpu/memory from `/proc/stat` and `/proc/meminfo`; sound
+   via `wpctl`; net/SSID via `nmcli`, with timeouts and cached values; battery from
+   `/sys/class/power_supply`; disk via `df -P -B1` (coreutils). The weather block is a
+   placeholder for v1 (`lat`/`lon` parsed but unused). Battery and disk are disabled by
+   default until configured.
+7. **Calendar multi-output anchoring**: use the focused output for the origin and document the
+   single-output limitation for v1.
+8. **Refresh model**: single poll loop with per-block intervals and timeout = time to next
+   deadline, plus the sway input-event fd for keyboard updates. Defaults: cpu/memory/sound
+   1 s, net/time/keyboard 5 s, disk 10 s, battery 30 s, weather 300 s.
+9. **Nix packaging**: flake package + devShell only, no home-manager/NixOS module.
 
 ## What was already learned from the zingthingtray project (reuse here)
 

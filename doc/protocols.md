@@ -112,7 +112,10 @@ If `click_events` is true, swaybar writes to the status command's stdin:
   helper `sway-kb-label` uses exactly this: read the `xkb_layout` line, split on `,`, pick the
   active index, uppercase the code.
 * `RUN_COMMAND` with `"input type:keyboard xkb_switch_layout next"` switches layout (same as
-  the keybind).
+  the keybind). Verified on sway 1.12: the `RUN_COMMAND` payload is the raw command string
+  (not JSON-quoted; e.g. bytes `reload` or `[app_id="gsimplecal"] move absolute position X Y`),
+  and the reply is JSON like `[ { "success": true } ]`. A JSON-quoted payload is rejected as
+  an unknown command.
 * `SUBSCRIBE` with `["input"]` notifies on input changes (layout switches); keep the
   subscription socket open and re-read `GET_INPUTS` or track events.
 * `GET_OUTPUTS` returns outputs with `name`, `focused`, `rect {x,y,width,height}`, `scale`.
@@ -152,6 +155,24 @@ existing shell script can remain as a fallback/keybind helper.
 * Bar: top, height 25, `status_padding 0`, `status_edge_padding 8`, `separator_symbol ""`,
   `tray_output *`, `tray_padding 6`, font `pango:JetBrainsMono Nerd Font 10.5`, Catppuccin
   colors; tray sits to the right of the status line.
+
+## i3status-zig actions (M4)
+
+* External click commands are spawned via `/bin/sh -c` detached and reaped on a helper
+  thread; they receive the parent environment plus `I3S_BLOCK_NAME`, `I3S_INSTANCE`,
+  `I3S_BUTTON`, `I3S_EVENT`, `I3S_X`, `I3S_Y`, `I3S_RELATIVE_X`, `I3S_RELATIVE_Y`,
+  `I3S_WIDTH`, `I3S_HEIGHT`, `I3S_SCALE`, `I3S_CENTER_X` (rounded integer pixels;
+  `I3S_CENTER_X = x - relative_x + width/2`).
+* Built-in `.layout_next` runs `RUN_COMMAND input type:keyboard xkb_switch_layout next` over
+  sway IPC.
+* Built-in `.calendar` runs in a detached worker thread: checks `GET_TREE` for
+  `app_id=gsimplecal` (running `gsimplecal` again toggles it closed when open), otherwise
+  starts it, polls `GET_TREE` up to ~1 s for its rect, reads the focused output from
+  `GET_OUTPUTS`, computes the clamped position (`x = output.x + centre - window_w/2` clamped
+  to `[output.x+margin, output.x+width-window_w-margin]`, `y = output.y + bar_height + gap`)
+  and issues `RUN_COMMAND [app_id="gsimplecal"] move absolute position X Y`. Without click
+  geometry (`i3status-zig --calendar` keybind path) it falls back to right alignment:
+  `output.x + output.width - window_w - edge_padding`.
 
 ## Zig 0.17 notes
 

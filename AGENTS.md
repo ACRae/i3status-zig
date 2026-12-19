@@ -36,7 +36,7 @@ tooltips/menus, non-Linux targets, X11/i3 support.
   scripts and what replaces them, open questions to debate.
 * `doc/plan.md` — goals, environment survey, decisions, architecture, data flow.
 * `doc/milestones.md` — roadmap M0–M5, deliverables and acceptance checks. **Current state:
-  M0 done, M1 next.**
+  M0–M4 done, M5 next.**
 * `doc/protocols.md` — verified swaybar 1.12 i3bar protocol facts (header, streaming arrays,
   blocks, `min_width`/`align`, click events), sway IPC notes, gsimplecal anchoring recipe.
 * `doc/zig-0.17.md` — verified Zig 0.17 patterns, traps, build conventions, references
@@ -45,12 +45,12 @@ tooltips/menus, non-Linux targets, X11/i3 support.
 ## Repository layout
 
 ```
-src/main.zig        entry point (M0 stub; i3bar protocol loop starts in M1)
-src/config.zig      M3: configuration parsing (format TBD; see doc/plan.md)
-src/protocol.zig    M1: i3bar header/array streaming, block JSON, click-event parsing
-src/blocks.zig      M2/M3: cpu, memory, net, sound, time (and custom)
-src/sway.zig        M2: direct sway IPC client (SWAYSOCK): get_inputs, subscribe input, outputs
-src/actions.zig     M4: click actions (commands with geometry env, calendar anchoring)
+src/main.zig        entry point: CLI, config load, signals, event loop, stdin click pump
+src/config.zig      ZON configuration parsing, defaults, theme/icons
+src/protocol.zig    i3bar header/array framing, block JSON, click-event parsing
+src/blocks.zig      cpu, memory, net, sound, keyboard layout, time, battery, disk, weather
+src/sway.zig        direct sway IPC client (SWAYSOCK): inputs, subscribe input, outputs/tree, commands
+src/actions.zig     click dispatch: I3S_* env commands, layout switch, calendar anchoring
 build.zig(+.zon)    build; `zig build test` runs unit tests
 flake.nix           package (zigStdenv + zig.hook, ReleaseSafe) and dev shell
 tools/zig_probe.zig hermetic Zig 0.17 API probe (`zig test tools/zig_probe.zig`)
@@ -187,9 +187,13 @@ Full details and snippets: `doc/zig-0.17.md`. Highlights:
 
 ## Current status and next step
 
-M0 (repo scaffold, build pipeline, docs, Zig 0.17 probe, handover notes) is done. Next is
-**M1 — i3bar protocol loop**: header + infinite status array with correct framing, block JSON
-fields (`full_text`, `name`, `min_width`, `align`, colors, separators), stdin click-event
-reader, and a minimal time block. See `doc/milestones.md` for deliverables and acceptance
-checks, and `doc/handover.md` for the open questions to settle with the user first (config
-format, block scope, fixed-width design, action model).
+M0–M4 are implemented and live-tested in the running swaybar: protocol loop, keyboard layout
+over sway IPC (click switches PT/US live), core blocks with theme parity, fixed-width split
+icon/value slots, click geometry with `I3S_*` env, built-in layout/calendar actions
+(click opens gsimplecal anchored under the time block; second click closes it), and
+`--calendar` fallback. The live sway config now runs `i3status-zig` directly; old helper
+scripts remain on disk but are unreferenced. Weather is a placeholder and battery/disk are
+disabled by default until configured. Next is **M5 — polish, packaging and release**:
+`--log-level`, richer config validation diagnostics, final docs/README pass, `nix build .`,
+version sync/tag, and cleanup of old helper scripts/config references. See
+`doc/milestones.md` and `doc/plan.md` (D4–D14).

@@ -1,0 +1,970 @@
+//! Block implementations: cpu, memory, net, sound, keyboard layout, time,
+//! battery, disk and weather placeholder. Data collection is in refresh();
+//! parsing/formatting helpers are pure and unit-tested.
+
+const std = @import("std");
+const Io = std.Io;
+const config = @import("config.zig");
+const protocol = @import("protocol.zig");
+const sway = @import("sway.zig");
+
+pub const State = enum {
+    idle,
+    info,
+    good,
+    warning,
+    critical,
+};
+
+pub const BlockState = struct {
+    cfg: *const config.BlockConfig,
+    name: []const u8,
+    interval_ms: u32,
+    next_due_ms: i64 = 0,
+
+    icon_buf: [128]u8 = undefined,
+    icon_len: usize = 0,
+    value_buf: [384]u8 = undefined,
+    value_len: usize = 0,
+    state: State = .idle,
+
+    // Render buffers (valid until next refresh/render).
+    icon_ft_buf: [160]u8 = undefined,
+    icon_ft_len: usize = 0,
+    value_ft_buf: [448]u8 = undefined,
+    value_ft_len: usize = 0,
+    single_ft_buf: [576]u8 = undefined,
+    single_ft_len: usize = 0,
+
+    // Cached per-block data.
+    prev_cpu_total: u64 = 0,
+    prev_cpu_idle: u64 = 0,
+    have_cpu: bool = false,
+    net_cached: [128]u8 = undefined,
+    net_cached_len: usize = 0,
+
+    pub fn init(cfg: *const config.BlockConfig) BlockState {
+        var s = BlockState{
+            .cfg = cfg,
+            .name = config.effectiveName(cfg),
+            .interval_ms = config.effectiveInterval(cfg),
+        };
+        s.setValue("--");
+        if (cfg.icon) |ic| {
+            if (ic.len > 0) s.setIcon(ic);
+        } else if (config.defaultIcon(cfg.kind)) |ic| {
+            s.setIcon(ic);
+        }
+        return s;
+    }
+
+    fn setIcon(self: *BlockState, text: []const u8) void {
+        const n = @min(text.len, self.icon_buf.len);
+        @memcpy(self.icon_buf[0..n], text[0..n]);
+        self.icon_len = n;
+    }
+
+    fn setValue(self: *BlockState, text: []const u8) void {
+        const n = @min(text.len, self.value_buf.len);
+        @memcpy(self.value_buf[0..n], text[0..n]);
+        self.value_len = n;
+    }
+
+    fn setValueFmt(self: *BlockState, comptime fmt: []const u8, args: anytype) void {
+        const s = std.mem.print(&self.value_buf, fmt, args) catch return;
+        self.value_len = s.len;
+    }
+
+    pub fn icon(self: *const BlockState) []const u8 {
+        return self.icon_buf[0..self.icon_len];
+    }
+
+    pub fn value(self: *const BlockState) []const u8 {
+        return self.value_buf[0..self.value_len];
+    }
+
+    fn colors(self: *const BlockState, theme: *const config.Theme) struct { fg: []const u8, bg: []const u8 } {
+        return switch (self.state) {
+            .idle => .{ .fg = theme.foreground, .bg = theme.idle_bg },
+            .info => .{ .fg = theme.state_fg, .bg = theme.info_bg },
+            .good => .{ .fg = theme.state_fg, .bg = theme.good_bg },
+            .warning => .{ .fg = theme.state_fg, .bg = theme.warning_bg },
+            .critical => .{ .fg = theme.state_fg, .bg = theme.critical_bg },
+        };
+    }
+
+    /// Appends one or two protocol blocks (split icon/value slots when the block
+    /// has an icon and splitting is enabled).
+    pub fn appendBlocks(self: *BlockState, out: []protocol.Block, n: *usize, theme: *const config.Theme) void {
+        const c = self.colors(theme);
+        const split = self.cfg.split orelse (self.icon_len > 0);
+        const instance = self.cfg.instance;
+
+        if (split and self.icon_len > 0) {
+            const icon_text = std.mem.print(&self.icon_ft_buf, " {s} ", .{self.icon()}) catch self.icon();
+            self.icon_ft_len = icon_text.len;
+            const value_text = std.mem.print(&self.value_ft_buf, "{s} ", .{self.value()}) catch self.value();
+            self.value_ft_len = value_text.len;
+
+            if (n.* + 2 > out.len) return;
+            out[n.*] = .{
+                .name = self.name,
+                .instance = instance,
+                .full_text = self.icon_ft_buf[0..self.icon_ft_len],
+                .color = c.fg,
+                .background = c.bg,
+                .min_width = self.cfg.icon_width orelse config.defaultIconWidth(self.cfg.kind),
+                .@"align" = .center,
+                .separator = false,
+                .separator_block_width = 0,
+            };
+            n.* += 1;
+            out[n.*] = .{
+                .name = self.name,
+                .instance = instance,
+                .full_text = self.value_ft_buf[0..self.value_ft_len],
+                .color = c.fg,
+                .background = c.bg,
+                .min_width = self.cfg.value_width orelse config.defaultValueWidth(self.cfg.kind),
+                .@"align" = self.cfg.text_align orelse .left,
+                .separator = false,
+                .separator_block_width = 0,
+            };
+            n.* += 1;
+        } else {
+            const text = if (self.icon_len > 0)
+                std.mem.print(&self.single_ft_buf, " {s} {s} ", .{ self.icon(), self.value() }) catch self.value()
+            else
+                std.mem.print(&self.single_ft_buf, " {s} ", .{self.value()}) catch self.value();
+            self.single_ft_len = text.len;
+
+            if (n.* >= out.len) return;
+            out[n.*] = .{
+                .name = self.name,
+                .instance = instance,
+                .full_text = self.single_ft_buf[0..self.single_ft_len],
+                .color = c.fg,
+                .background = c.bg,
+                .min_width = self.cfg.min_width orelse config.defaultValueWidth(self.cfg.kind),
+                .@"align" = self.cfg.text_align orelse .center,
+                .separator = false,
+                .separator_block_width = 0,
+            };
+            n.* += 1;
+        }
+    }
+
+    pub fn refresh(self: *BlockState, io: Io, gpa: std.mem.Allocator, env: *const std.process.Environ.Map) void {
+        switch (self.cfg.kind) {
+            .cpu => self.refreshCpu(io, gpa),
+            .memory => self.refreshMemory(io, gpa),
+            .net => self.refreshNet(io, gpa),
+            .sound => self.refreshSound(io, gpa),
+            .keyboard => self.refreshKeyboard(io, gpa, env),
+            .time => self.refreshTime(io, gpa),
+            .battery => self.refreshBattery(io, gpa),
+            .disk => self.refreshDisk(io, gpa),
+            .weather => self.refreshWeather(),
+        }
+    }
+
+    fn setStaticIcon(self: *BlockState) void {
+        if (self.cfg.icon) |ic| {
+            self.setIcon(ic);
+            return;
+        }
+        if (config.defaultIcon(self.cfg.kind)) |ic| self.setIcon(ic);
+    }
+
+    fn refreshCpu(self: *BlockState, io: Io, gpa: std.mem.Allocator) void {
+        self.setStaticIcon();
+        const data = readSmallFile(io, gpa, "/proc/stat", 8192) catch return;
+        defer gpa.free(data);
+        const cur = parseCpuStat(data) orelse return;
+        var percent: u8 = 0;
+        if (self.have_cpu) percent = cpuUsagePercent(.{ .total = self.prev_cpu_total, .idle = self.prev_cpu_idle }, cur);
+        self.prev_cpu_total = cur.total;
+        self.prev_cpu_idle = cur.idle;
+        self.have_cpu = true;
+        self.setValueFmt("{d}%", .{percent});
+        const v: f64 = @floatFromInt(percent);
+        self.state = stateAtLeast(v, self.cfg.info orelse 20, self.cfg.warning orelse 60, self.cfg.critical orelse 90);
+    }
+
+    fn refreshMemory(self: *BlockState, io: Io, gpa: std.mem.Allocator) void {
+        self.setStaticIcon();
+        const data = readSmallFile(io, gpa, "/proc/meminfo", 8192) catch return;
+        defer gpa.free(data);
+        const info = parseMeminfo(data) orelse return;
+        if (info.total == 0) return;
+        const used = if (info.total > info.available) info.total - info.available else 0;
+        const pct: u8 = @intCast(@min(@as(u64, 100), (used * 100 + info.total / 2) / info.total));
+        var used_buf: [32]u8 = undefined;
+        var total_buf: [32]u8 = undefined;
+        const used_s = formatBytes(used, &used_buf);
+        const total_s = formatBytes(info.total, &total_buf);
+        self.setValueFmt("{s}/{s}({d}%)", .{ used_s, total_s, pct });
+        self.state = stateAtLeast(@floatFromInt(pct), self.cfg.info, self.cfg.warning, self.cfg.critical);
+    }
+
+    fn refreshNet(self: *BlockState, io: Io, gpa: std.mem.Allocator) void {
+        self.setStaticIcon();
+        const out = runCmd(gpa, io, &.{ "nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device" }, 500) catch {
+            self.useNetCache();
+            return;
+        };
+        defer gpa.free(out);
+        var ssid_buf: [128]u8 = undefined;
+        if (parseNmcliSsid(out, self.cfg.device, &ssid_buf)) |ssid| {
+            if (ssid.len == 0) {
+                self.setValue("--");
+                return;
+            }
+            self.setValue(ssid);
+            const n = @min(ssid.len, self.net_cached.len);
+            @memcpy(self.net_cached[0..n], ssid[0..n]);
+            self.net_cached_len = n;
+        } else {
+            self.net_cached_len = 0;
+            self.setValue("--");
+        }
+    }
+
+    fn useNetCache(self: *BlockState) void {
+        if (self.net_cached_len > 0) {
+            self.setValue(self.net_cached[0..self.net_cached_len]);
+        } else {
+            self.setValue("--");
+        }
+    }
+
+    fn refreshSound(self: *BlockState, io: Io, gpa: std.mem.Allocator) void {
+        const sink = self.cfg.sink orelse "@DEFAULT_AUDIO_SINK@";
+        const out = runCmd(gpa, io, &.{ "wpctl", "get-volume", sink }, 500) catch return;
+        defer gpa.free(out);
+        const info = parseWpctlVolume(out) orelse return;
+        if (self.cfg.icon) |ic| {
+            self.setIcon(ic);
+        } else if (info.muted) {
+            self.setIcon("\u{f026} \u{f00d}");
+        } else if (info.percent < 34) {
+            self.setIcon("\u{f026}");
+        } else if (info.percent < 67) {
+            self.setIcon("\u{f027}");
+        } else {
+            self.setIcon("\u{f028}");
+        }
+        self.setValueFmt("{d}%", .{info.percent});
+        self.state = .idle;
+    }
+
+    fn refreshKeyboard(self: *BlockState, io: Io, gpa: std.mem.Allocator, env: *const std.process.Environ.Map) void {
+        var path_buf: [512]u8 = undefined;
+        const config_path = if (env.get("SWAY_CONFIG")) |p| p else blk: {
+            const home = env.get("HOME") orelse return;
+            break :blk std.mem.print(&path_buf, "{s}/.config/sway/config", .{home}) catch return;
+        };
+        const config_text = readSmallFile(io, gpa, config_path, 256 * 1024) catch return;
+        defer gpa.free(config_text);
+
+        const sock = env.get("SWAYSOCK") orelse return;
+        const inputs = sway.getInputs(gpa, io, sock) catch return;
+        defer gpa.free(inputs);
+
+        var arena_inst = std.heap.ArenaAllocator.init(gpa);
+        defer arena_inst.deinit();
+        const code = sway.selectLayoutCode(arena_inst.allocator(), config_text, inputs) catch return;
+        if (code) |c| self.setValue(c);
+    }
+
+    fn refreshTime(self: *BlockState, io: Io, gpa: std.mem.Allocator) void {
+        const epoch = Io.Clock.real.now(io).toSeconds();
+        const offset = localOffsetSeconds(io, gpa);
+        const fmt = self.cfg.format orelse "%a %d/%m %R";
+        const text = formatTime(epoch, offset, fmt, &self.value_buf) catch return;
+        self.value_len = text.len;
+        self.state = .idle;
+    }
+
+    fn refreshBattery(self: *BlockState, io: Io, gpa: std.mem.Allocator) void {
+        const target = self.cfg.battery orelse return;
+        var path_buf: [512]u8 = undefined;
+        const base = if (target.len > 0 and target[0] == '/')
+            target
+        else
+            std.mem.print(&path_buf, "/sys/class/power_supply/{s}", .{target}) catch return;
+
+        var cap_path_buf: [560]u8 = undefined;
+        var status_path_buf: [560]u8 = undefined;
+        const cap_path = std.mem.print(&cap_path_buf, "{s}/capacity", .{base}) catch return;
+        const status_path = std.mem.print(&status_path_buf, "{s}/status", .{base}) catch return;
+        const cap_text = readSmallFile(io, gpa, cap_path, 128) catch return;
+        defer gpa.free(cap_text);
+        const status_text = readSmallFile(io, gpa, status_path, 128) catch "";
+        const status_owned = status_text.len > 0;
+        defer if (status_owned) gpa.free(status_text);
+
+        const info = parseBattery(cap_text, status_text) orelse return;
+        if (self.cfg.icon) |ic| {
+            self.setIcon(ic);
+        } else if (info.charging) {
+            self.setIcon("\u{f1e6}");
+        } else if (info.percent <= 10) {
+            self.setIcon("\u{f244}");
+        } else if (info.percent <= 25) {
+            self.setIcon("\u{f243}");
+        } else if (info.percent <= 50) {
+            self.setIcon("\u{f242}");
+        } else if (info.percent <= 75) {
+            self.setIcon("\u{f241}");
+        } else {
+            self.setIcon("\u{f240}");
+        }
+        self.setValueFmt("{d}%", .{info.percent});
+        self.state = stateLow(@floatFromInt(info.percent), self.cfg.warning orelse 20, self.cfg.critical orelse 10);
+    }
+
+    fn refreshDisk(self: *BlockState, io: Io, gpa: std.mem.Allocator) void {
+        self.setStaticIcon();
+        const mount = self.cfg.mount orelse "/";
+        const out = runCmd(gpa, io, &.{ "df", "-P", "-B1", "--", mount }, 500) catch return;
+        defer gpa.free(out);
+        const pct = parseDfPercent(out) orelse return;
+        self.setValueFmt("{d}%", .{pct});
+        self.state = stateAtLeast(@floatFromInt(pct), self.cfg.info orelse 80, self.cfg.warning orelse 90, self.cfg.critical orelse 95);
+    }
+
+    fn refreshWeather(self: *BlockState) void {
+        self.setStaticIcon();
+        self.setValue(self.cfg.placeholder orelse "--");
+        self.state = .idle;
+    }
+};
+
+pub fn initStates(gpa: std.mem.Allocator, cfg: *const config.Config) ![]BlockState {
+    const states = try gpa.alloc(BlockState, cfg.blocks.len);
+    for (cfg.blocks, 0..) |*block_cfg, i| {
+        states[i] = BlockState.init(block_cfg);
+    }
+    return states;
+}
+
+// --- data collection helpers ------------------------------------------------------
+
+fn readSmallFile(io: Io, gpa: std.mem.Allocator, path: []const u8, limit: usize) ![]u8 {
+    var file = try std.Io.Dir.cwd().openFile(io, path, .{});
+    defer file.close(io);
+    var buf: [4096]u8 = undefined;
+    var reader = file.readerStreaming(io, &buf);
+    return reader.interface.allocRemaining(gpa, .limited(limit));
+}
+
+fn runCmd(gpa: std.mem.Allocator, io: Io, argv: []const []const u8, timeout_ms: i64) ![]u8 {
+    const res = try std.process.run(gpa, io, .{
+        .argv = argv,
+        .stdout_limit = .limited(64 * 1024),
+        .stderr_limit = .limited(4096),
+        .timeout = .{ .duration = .{ .raw = Io.Duration.fromMilliseconds(timeout_ms), .clock = .awake } },
+    });
+    defer gpa.free(res.stderr);
+    if (!res.term.success()) {
+        gpa.free(res.stdout);
+        return error.CommandFailed;
+    }
+    return res.stdout;
+}
+
+pub fn stateAtLeast(value: f64, info: ?f64, warning: ?f64, critical: ?f64) State {
+    if (critical) |t| if (value >= t) return .critical;
+    if (warning) |t| if (value >= t) return .warning;
+    if (info) |t| if (value >= t) return .info;
+    return .idle;
+}
+
+pub fn stateLow(value: f64, warning: ?f64, critical: ?f64) State {
+    if (critical) |t| if (value <= t) return .critical;
+    if (warning) |t| if (value <= t) return .warning;
+    return .idle;
+}
+
+// --- CPU --------------------------------------------------------------------------
+
+pub const CpuStat = struct {
+    total: u64,
+    idle: u64,
+};
+
+pub fn parseCpuStat(text: []const u8) ?CpuStat {
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    const first = lines.next() orelse return null;
+    const line = std.mem.trim(u8, first, " \t\r");
+    if (!std.mem.startsWith(u8, line, "cpu")) return null;
+    var toks = std.mem.tokenizeAny(u8, line, " \t");
+    _ = toks.next() orelse return null; // "cpu"
+    var values: [8]u64 = @splat(0);
+    var count: usize = 0;
+    while (toks.next()) |tok| {
+        if (count >= values.len) break;
+        values[count] = std.fmt.parseInt(u64, tok, 10) catch return null;
+        count += 1;
+    }
+    if (count < 4) return null;
+    var total: u64 = 0;
+    for (values[0..count]) |v| total += v;
+    const idle = values[3] + (if (count > 4) values[4] else 0);
+    return .{ .total = total, .idle = idle };
+}
+
+pub fn cpuUsagePercent(prev: CpuStat, cur: CpuStat) u8 {
+    if (cur.total <= prev.total or cur.idle < prev.idle) return 0;
+    const total_delta = cur.total - prev.total;
+    const idle_delta = cur.idle - prev.idle;
+    if (idle_delta > total_delta) return 0;
+    const busy = total_delta - idle_delta;
+    const pct = (busy * 100 + total_delta / 2) / total_delta;
+    return @intCast(@min(@as(u64, 100), pct));
+}
+
+// --- memory -----------------------------------------------------------------------
+
+pub const MemInfo = struct {
+    total: u64,
+    available: u64,
+};
+
+pub fn parseMeminfo(text: []const u8) ?MemInfo {
+    var total: ?u64 = null;
+    var available: ?u64 = null;
+    var free: ?u64 = null;
+    var buffers: ?u64 = null;
+    var cached: ?u64 = null;
+
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |raw| {
+        const line = std.mem.trim(u8, raw, " \t\r");
+        if (line.len == 0) continue;
+        var toks = std.mem.tokenizeAny(u8, line, " \t");
+        const key = toks.next() orelse continue;
+        const val_tok = toks.next() orelse continue;
+        const kb = std.fmt.parseInt(u64, val_tok, 10) catch continue;
+        const bytes = kb * 1024;
+        if (std.mem.eql(u8, key, "MemTotal:")) total = bytes;
+        if (std.mem.eql(u8, key, "MemAvailable:")) available = bytes;
+        if (std.mem.eql(u8, key, "MemFree:")) free = bytes;
+        if (std.mem.eql(u8, key, "Buffers:")) buffers = bytes;
+        if (std.mem.eql(u8, key, "Cached:")) cached = bytes;
+    }
+    const total_v = total orelse return null;
+    const avail_v = available orelse ((free orelse 0) + (buffers orelse 0) + (cached orelse 0));
+    return .{ .total = total_v, .available = avail_v };
+}
+
+pub fn formatBytes(bytes: u64, out: []u8) []const u8 {
+    const gib: u64 = 1024 * 1024 * 1024;
+    const mib: u64 = 1024 * 1024;
+    if (bytes >= gib) {
+        return std.mem.print(out, "{d}GiB", .{bytes / gib}) catch "?";
+    }
+    return std.mem.print(out, "{d}MiB", .{bytes / mib}) catch "?";
+}
+
+// --- sound ------------------------------------------------------------------------
+
+pub const VolumeInfo = struct {
+    percent: u8,
+    muted: bool,
+};
+
+pub fn parseWpctlVolume(text: []const u8) ?VolumeInfo {
+    const line = std.mem.trim(u8, text, " \t\r\n");
+    if (!std.mem.startsWith(u8, line, "Volume:")) return null;
+    const rest = std.mem.trim(u8, line["Volume:".len..], " \t\r\n");
+    var toks = std.mem.tokenizeAny(u8, rest, " \t");
+    const num = toks.next() orelse return null;
+    const vol = std.fmt.parseFloat(f64, num) catch return null;
+    const scaled = vol * 100.0;
+    const rounded: i64 = @intFromFloat(@round(scaled));
+    const clamped: u8 = @intCast(@min(@as(i64, 100), @max(@as(i64, 0), rounded)));
+    const muted = std.mem.find(u8, line, "[MUTED]") != null;
+    return .{ .percent = clamped, .muted = muted };
+}
+
+// --- network ----------------------------------------------------------------------
+
+const NmcliFields = struct {
+    fields: [6][]const u8 = @splat(""),
+    count: usize = 0,
+};
+
+fn splitNmcliLine(line: []const u8) NmcliFields {
+    var result: NmcliFields = .{};
+    var start: usize = 0;
+    var i: usize = 0;
+    while (i < line.len) : (i += 1) {
+        if (line[i] == '\\' and i + 1 < line.len) {
+            i += 1;
+            continue;
+        }
+        if (line[i] == ':') {
+            if (result.count < result.fields.len) {
+                result.fields[result.count] = line[start..i];
+                result.count += 1;
+            }
+            start = i + 1;
+        }
+    }
+    if (result.count < result.fields.len) {
+        result.fields[result.count] = line[start..];
+        result.count += 1;
+    }
+    return result;
+}
+
+fn unescapeNmcli(src: []const u8, dst: []u8) []const u8 {
+    var n: usize = 0;
+    var i: usize = 0;
+    while (i < src.len and n < dst.len) : (i += 1) {
+        if (src[i] == '\\' and i + 1 < src.len) {
+            i += 1;
+        }
+        dst[n] = src[i];
+        n += 1;
+    }
+    return dst[0..n];
+}
+
+/// Finds the configured (or first wifi) device and copies the connected SSID
+/// into `out_ssid`. Returns null when no device is connected.
+pub fn parseNmcliSsid(text: []const u8, device: ?[]const u8, out_ssid: []u8) ?[]const u8 {
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |raw| {
+        const line = std.mem.trim(u8, raw, " \t\r");
+        if (line.len == 0) continue;
+        const parsed = splitNmcliLine(line);
+        if (parsed.count < 4) continue;
+        const dev = parsed.fields[0];
+        const typ = parsed.fields[1];
+        const state = parsed.fields[2];
+        const conn = parsed.fields[3];
+        const matches = if (device) |want| std.mem.eql(u8, dev, want) else std.mem.eql(u8, typ, "wifi");
+        if (!matches) continue;
+        if (!std.mem.startsWith(u8, state, "connected")) continue;
+        return unescapeNmcli(conn, out_ssid);
+    }
+    return null;
+}
+
+// --- disk -------------------------------------------------------------------------
+
+pub fn parseDfPercent(text: []const u8) ?u8 {
+    var last: ?[]const u8 = null;
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |raw| {
+        const line = std.mem.trim(u8, raw, " \t\r");
+        if (line.len > 0) last = line;
+    }
+    const line = last orelse return null;
+    var toks = std.mem.tokenizeAny(u8, line, " \t");
+    var count: usize = 0;
+    var pct_tok: []const u8 = "";
+    while (toks.next()) |tok| {
+        if (count == 4) pct_tok = tok;
+        count += 1;
+    }
+    if (count < 5 or pct_tok.len == 0 or pct_tok[pct_tok.len - 1] != '%') return null;
+    const pct = std.fmt.parseInt(u8, pct_tok[0 .. pct_tok.len - 1], 10) catch return null;
+    return @min(pct, 100);
+}
+
+// --- battery ----------------------------------------------------------------------
+
+pub const BatteryInfo = struct {
+    percent: u8,
+    charging: bool,
+};
+
+pub fn parseBattery(capacity_text: []const u8, status_text: []const u8) ?BatteryInfo {
+    const cap_trim = std.mem.trim(u8, capacity_text, " \t\r\n");
+    const pct = std.fmt.parseInt(u8, cap_trim, 10) catch return null;
+    const status = std.mem.trim(u8, status_text, " \t\r\n");
+    const charging = std.mem.startsWith(u8, status, "Charging");
+    return .{ .percent = @min(pct, 100), .charging = charging };
+}
+
+// --- time -------------------------------------------------------------------------
+
+const Civil = struct {
+    year: i64,
+    month: u8,
+    day: u8,
+};
+
+fn civilFromDays(days_since_epoch: i64) Civil {
+    const z = days_since_epoch + 719468;
+    const era = @divFloor(z, 146097);
+    const doe = z - era * 146097;
+    const yoe = @divFloor(doe - @divFloor(doe, 1460) + @divFloor(doe, 36524) - @divFloor(doe, 146096), 365);
+    const y = yoe + era * 400;
+    const doy = doe - (365 * yoe + @divFloor(yoe, 4) - @divFloor(yoe, 100));
+    const mp = @divFloor(5 * doy + 2, 153);
+    const d = doy - @divFloor(153 * mp + 2, 5) + 1;
+    const m = if (mp < 10) mp + 3 else mp - 9;
+    return .{
+        .year = y + (if (m <= 2) @as(i64, 1) else 0),
+        .month = @intCast(m),
+        .day = @intCast(d),
+    };
+}
+
+const weekday_short = [_][]const u8{ "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+const weekday_long = [_][]const u8{ "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
+
+fn writeTwo(w: *Io.Writer, value: i64) Io.Writer.Error!void {
+    const v = @mod(value, 100);
+    try w.writeByte(@intCast('0' + @divTrunc(v, 10)));
+    try w.writeByte(@intCast('0' + @mod(v, 10)));
+}
+
+fn writeYear(w: *Io.Writer, year: i64) Io.Writer.Error!void {
+    const y = @mod(year, 10000);
+    try w.writeByte(@intCast('0' + @divTrunc(y, 1000)));
+    try w.writeByte(@intCast('0' + @divTrunc(@mod(y, 1000), 100)));
+    try w.writeByte(@intCast('0' + @divTrunc(@mod(y, 100), 10)));
+    try w.writeByte(@intCast('0' + @mod(y, 10)));
+}
+
+/// Formats epoch seconds with a fixed offset using a small strftime subset:
+/// %a %A %d %m %Y %H %M %S %R %%.
+pub fn formatTime(epoch_secs: i64, offset_secs: i32, fmt: []const u8, out: []u8) ![]const u8 {
+    const local = epoch_secs + offset_secs;
+    const days = @divFloor(local, 86400);
+    const secs_of_day = @mod(local, 86400);
+    const civil = civilFromDays(days);
+    const weekday: usize = @intCast(@mod(days + 4, 7));
+    const hour = @divTrunc(secs_of_day, 3600);
+    const minute = @divTrunc(@mod(secs_of_day, 3600), 60);
+    const second = @mod(secs_of_day, 60);
+
+    var fw = Io.Writer.fixed(out);
+    const w = &fw;
+    var i: usize = 0;
+    while (i < fmt.len) : (i += 1) {
+        if (fmt[i] != '%') {
+            try w.writeByte(fmt[i]);
+            continue;
+        }
+        i += 1;
+        if (i >= fmt.len) {
+            try w.writeByte('%');
+            break;
+        }
+        switch (fmt[i]) {
+            'a' => try w.writeAll(weekday_short[weekday]),
+            'A' => try w.writeAll(weekday_long[weekday]),
+            'd' => try writeTwo(w, civil.day),
+            'm' => try writeTwo(w, civil.month),
+            'Y' => try writeYear(w, civil.year),
+            'H' => try writeTwo(w, hour),
+            'M' => try writeTwo(w, minute),
+            'S' => try writeTwo(w, second),
+            'R' => {
+                try writeTwo(w, hour);
+                try w.writeByte(':');
+                try writeTwo(w, minute);
+            },
+            '%' => try w.writeByte('%'),
+            else => {
+                try w.writeByte('%');
+                try w.writeByte(fmt[i]);
+            },
+        }
+    }
+    return fw.buffered();
+}
+
+// --- TZif (/etc/localtime) --------------------------------------------------------
+
+fn readU32BE(data: []const u8, off: usize) !u32 {
+    if (off + 4 > data.len) return error.Truncated;
+    return (@as(u32, data[off]) << 24) |
+        (@as(u32, data[off + 1]) << 16) |
+        (@as(u32, data[off + 2]) << 8) |
+        @as(u32, data[off + 3]);
+}
+
+fn readI32BE(data: []const u8, off: usize) !i32 {
+    return @bitCast(try readU32BE(data, off));
+}
+
+fn readI64BE(data: []const u8, off: usize) !i64 {
+    if (off + 8 > data.len) return error.Truncated;
+    const hi = try readU32BE(data, off);
+    const lo = try readU32BE(data, off + 4);
+    return @bitCast((@as(u64, hi) << 32) | @as(u64, lo));
+}
+
+const TzCounts = struct {
+    ttisgmtcnt: u32,
+    ttisstdcnt: u32,
+    leapcnt: u32,
+    timecnt: u32,
+    typecnt: u32,
+    charcnt: u32,
+};
+
+fn parseTzHeader(data: []const u8, off: usize) !struct { version: u8, counts: TzCounts } {
+    if (off + 44 > data.len) return error.Truncated;
+    if (!std.mem.eql(u8, data[off .. off + 4], "TZif")) return error.BadTzif;
+    const version = data[off + 4];
+    const counts: TzCounts = .{
+        .ttisgmtcnt = try readU32BE(data, off + 20),
+        .ttisstdcnt = try readU32BE(data, off + 24),
+        .leapcnt = try readU32BE(data, off + 28),
+        .timecnt = try readU32BE(data, off + 32),
+        .typecnt = try readU32BE(data, off + 36),
+        .charcnt = try readU32BE(data, off + 40),
+    };
+    return .{ .version = version, .counts = counts };
+}
+
+fn tzBodySize(counts: TzCounts, time_size: usize) !usize {
+    const t = @as(usize, counts.timecnt);
+    const ty = @as(usize, counts.typecnt);
+    const c = @as(usize, counts.charcnt);
+    const l = @as(usize, counts.leapcnt);
+    const stdcnt = @as(usize, counts.ttisstdcnt);
+    const gmt = @as(usize, counts.ttisgmtcnt);
+    return t * time_size + t + ty * 6 + c + l * (time_size + 4) + stdcnt + gmt;
+}
+
+fn parseTzBody(data: []const u8, body_off: usize, counts: TzCounts, time_size: usize, epoch: i64) !i32 {
+    const timecnt: usize = @intCast(counts.timecnt);
+    const typecnt: usize = @intCast(counts.typecnt);
+    if (typecnt == 0) return error.BadTzif;
+    const trans_off = body_off;
+    const idx_off = trans_off + timecnt * time_size;
+    const types_off = idx_off + timecnt;
+    if (types_off + typecnt * 6 > data.len) return error.Truncated;
+
+    var chosen: usize = 0;
+    if (timecnt > 0) {
+        var found = false;
+        var i: usize = 0;
+        while (i < timecnt) : (i += 1) {
+            const t = if (time_size == 8)
+                try readI64BE(data, trans_off + i * 8)
+            else
+                @as(i64, try readI32BE(data, trans_off + i * 4));
+            if (t <= epoch) {
+                const idx = data[idx_off + i];
+                if (idx < typecnt) chosen = idx;
+                found = true;
+            } else break;
+        }
+        if (!found) {
+            // Before the first transition: first non-DST type, else offset 0.
+            var j2: usize = 0;
+            var found_std = false;
+            while (j2 < typecnt) : (j2 += 1) {
+                const isdst = data[types_off + j2 * 6 + 4];
+                if (isdst == 0) {
+                    chosen = j2;
+                    found_std = true;
+                    break;
+                }
+            }
+            if (!found_std) chosen = 0;
+        }
+    } else {
+        var j2: usize = 0;
+        while (j2 < typecnt) : (j2 += 1) {
+            if (data[types_off + j2 * 6 + 4] == 0) {
+                chosen = j2;
+                break;
+            }
+        }
+    }
+    return try readI32BE(data, types_off + chosen * 6);
+}
+
+/// Returns the UTC offset (seconds) at `epoch` from TZif bytes.
+pub fn parseTZifOffset(data: []const u8, epoch: i64) ?i32 {
+    const first = parseTzHeader(data, 0) catch return null;
+    var counts = first.counts;
+    var body_off: usize = 44;
+    var time_size: usize = 4;
+
+    if (first.version == '2' or first.version == '3' or first.version == '4') {
+        const v1_size = tzBodySize(counts, 4) catch return null;
+        const second_off = 44 + v1_size;
+        if (second_off + 44 <= data.len) {
+            if (parseTzHeader(data, second_off)) |second| {
+                counts = second.counts;
+                body_off = second_off + 44;
+                time_size = 8;
+            } else |_| {}
+        }
+    }
+    return parseTzBody(data, body_off, counts, time_size, epoch) catch null;
+}
+
+pub fn localOffsetSeconds(io: Io, gpa: std.mem.Allocator) i32 {
+    const data = readSmallFile(io, gpa, "/etc/localtime", 64 * 1024) catch return 0;
+    defer gpa.free(data);
+    const epoch = Io.Clock.real.now(io).toSeconds();
+    return parseTZifOffset(data, epoch) orelse 0;
+}
+
+// --- tests ------------------------------------------------------------------------
+
+test "cpu parsing and delta usage" {
+    const s1 = parseCpuStat("cpu  100 0 50 850 0 0 0 0\ncpu0 50 0 25 425 0 0 0 0\n").?;
+    try std.testing.expectEqual(@as(u64, 1000), s1.total);
+    try std.testing.expectEqual(@as(u64, 850), s1.idle);
+    const s2 = parseCpuStat("cpu  160 0 70 870 0 0 0 0\n").?;
+    try std.testing.expectEqual(@as(u64, 1100), s2.total);
+    // busy delta = 100 - 20 = 80 over 100 -> 80%
+    try std.testing.expectEqual(@as(u8, 80), cpuUsagePercent(s1, s2));
+    try std.testing.expectEqual(@as(u8, 0), cpuUsagePercent(s1, s1));
+}
+
+test "memory parsing, formatting and thresholds" {
+    const text =
+        \\MemTotal:       16384000 kB
+        \\MemFree:          500000 kB
+        \\MemAvailable:    2500000 kB
+        \\Buffers:          100000 kB
+        \\Cached:          1500000 kB
+    ;
+    const info = parseMeminfo(text).?;
+    try std.testing.expectEqual(@as(u64, 16384000 * 1024), info.total);
+    try std.testing.expectEqual(@as(u64, 2500000 * 1024), info.available);
+    var buf: [32]u8 = undefined;
+    try std.testing.expectEqualStrings("2GiB", formatBytes(2 * 1024 * 1024 * 1024, &buf));
+    try std.testing.expectEqualStrings("512MiB", formatBytes(512 * 1024 * 1024, &buf));
+    try std.testing.expectEqual(State.info, stateAtLeast(25, 20, 60, 90));
+    try std.testing.expectEqual(State.warning, stateAtLeast(60, 20, 60, 90));
+    try std.testing.expectEqual(State.critical, stateAtLeast(100, 20, 60, 90));
+    try std.testing.expectEqual(State.idle, stateAtLeast(19, 20, 60, 90));
+}
+
+test "wpctl volume parsing" {
+    const v = parseWpctlVolume("Volume: 0.70\n").?;
+    try std.testing.expectEqual(@as(u8, 70), v.percent);
+    try std.testing.expect(!v.muted);
+    const muted = parseWpctlVolume("Volume: 0.35 [MUTED]\n").?;
+    try std.testing.expectEqual(@as(u8, 35), muted.percent);
+    try std.testing.expect(muted.muted);
+    const one = parseWpctlVolume("Volume: 1.00\n").?;
+    try std.testing.expectEqual(@as(u8, 100), one.percent);
+    try std.testing.expect(parseWpctlVolume("garbage") == null);
+}
+
+test "nmcli device parsing with escaping and cache fallback" {
+    const output =
+        "wlp7s0:wifi:connected:UZO-61D9F0-EXT5G\n" ++
+        "eth0:ethernet:unavailable:\\\n";
+    var ssid_buf: [64]u8 = undefined;
+    const ssid = parseNmcliSsid(output, "wlp7s0", &ssid_buf).?;
+    try std.testing.expectEqualStrings("UZO-61D9F0-EXT5G", ssid);
+
+    var escaped_buf: [64]u8 = undefined;
+    const escaped = parseNmcliSsid("wlp7s0:wifi:connected:My\\:Net \\\\ X\n", "wlp7s0", &escaped_buf).?;
+    try std.testing.expectEqualStrings("My:Net \\ X", escaped);
+
+    var down_buf: [64]u8 = undefined;
+    try std.testing.expect(parseNmcliSsid("wlp7s0:wifi:disconnected:\n", "wlp7s0", &down_buf) == null);
+
+    var auto_buf: [64]u8 = undefined;
+    const auto = parseNmcliSsid("lo:loopback:connected:lo\nwlp7s0:wifi:connected:Home\n", null, &auto_buf).?;
+    try std.testing.expectEqualStrings("Home", auto);
+}
+
+test "df percent and battery parsing" {
+    const df =
+        "Filesystem 1-blocks Used Available Capacity Mounted on\n" ++
+        "/dev/nvme0n1p2 472046772224 249925083136 198067834880 56% /\n";
+    try std.testing.expectEqual(@as(?u8, 56), parseDfPercent(df));
+    try std.testing.expect(parseDfPercent("garbage") == null);
+
+    const b = parseBattery("85\n", "Charging\n").?;
+    try std.testing.expectEqual(@as(u8, 85), b.percent);
+    try std.testing.expect(b.charging);
+    const b2 = parseBattery("12\n", "Discharging\n").?;
+    try std.testing.expectEqual(@as(u8, 12), b2.percent);
+    try std.testing.expect(!b2.charging);
+    try std.testing.expect(parseBattery("bad", "Full") == null);
+    try std.testing.expectEqual(State.warning, stateLow(15, 20, 10));
+    try std.testing.expectEqual(State.critical, stateLow(8, 20, 10));
+}
+
+test "time formatting with offset and strftime subset" {
+    var buf: [128]u8 = undefined;
+    // 2026-12-19 16:40:00 UTC = Sat 19/12 16:40
+    const epoch: i64 = 1797698400;
+    const s = try formatTime(epoch, 0, "%a %d/%m %R", &buf);
+    try std.testing.expectEqualStrings("Sat 19/12 16:40", s);
+    const s2 = try formatTime(epoch, 3600, "%Y-%m-%d %H:%M:%S %A %%", &buf);
+    try std.testing.expectEqualStrings("2026-12-19 17:40:00 Saturday %", s2);
+}
+
+test "split icon/value fixed slots and muted icon width" {
+    const gpa = std.testing.allocator;
+    var arena_inst = std.heap.ArenaAllocator.init(gpa);
+    defer arena_inst.deinit();
+
+    const source: [:0]const u8 =
+        \\.{
+        \\    .blocks = .{
+        \\        .{ .kind = .sound, .icon_width = 36, .value_width = 56 },
+        \\    },
+        \\}
+    ;
+    const cfg = try config.parseZon(gpa, arena_inst.allocator(), source);
+    var state = BlockState.init(&cfg.blocks[0]);
+    state.setIcon("\u{f026} \u{f00d}");
+    state.setValue("70%");
+
+    const theme: config.Theme = .{};
+    var out: [2]protocol.Block = undefined;
+    var n: usize = 0;
+    state.appendBlocks(&out, &n, &theme);
+    try std.testing.expectEqual(@as(usize, 2), n);
+    try std.testing.expectEqualStrings("sound", out[0].name);
+    try std.testing.expectEqualStrings("sound", out[1].name);
+    try std.testing.expectEqual(@as(?u32, 36), out[0].min_width);
+    try std.testing.expectEqual(@as(?u32, 56), out[1].min_width);
+    try std.testing.expectEqual(@as(?bool, false), out[0].separator);
+    try std.testing.expectEqual(@as(?u32, 0), out[0].separator_block_width);
+    try std.testing.expect(std.mem.find(u8, out[0].full_text, "\u{f026}") != null);
+    try std.testing.expectEqualStrings("70% ", out[1].full_text);
+
+    // Unmuted single-glyph icon still occupies the same fixed slot.
+    state.setIcon("\u{f028}");
+    var out2: [2]protocol.Block = undefined;
+    var n2: usize = 0;
+    state.appendBlocks(&out2, &n2, &theme);
+    try std.testing.expectEqual(@as(?u32, 36), out2[0].min_width);
+    try std.testing.expectEqual(@as(?u32, 56), out2[1].min_width);
+}
+
+test "TZif offset parsing from synthetic v2 file" {
+    var data: [44 + 44 + 8 + 1 + 6]u8 = @splat(0);
+    @memcpy(data[0..5], "TZif2");
+    // v1 header counts all zero
+    // second header at 44
+    @memcpy(data[44..49], "TZif2");
+    // timecnt = 1, typecnt = 1, charcnt = 0
+    std.mem.writeInt(u32, data[44 + 32 ..][0..4], 1, .big);
+    std.mem.writeInt(u32, data[44 + 36 ..][0..4], 1, .big);
+    const body = 88;
+    // transition at epoch 0 (i64 big endian)
+    std.mem.writeInt(u64, data[body..][0..8], 0, .big);
+    data[body + 8] = 0; // type index
+    // ttinfo: utoff = 3600, isdst = 0, desigidx = 0
+    std.mem.writeInt(u32, data[body + 9 ..][0..4], 3600, .big);
+    data[body + 13] = 0;
+    data[body + 14] = 0;
+    try std.testing.expectEqual(@as(?i32, 3600), parseTZifOffset(&data, 100));
+    try std.testing.expectEqual(@as(?i32, null), parseTZifOffset("nope", 100));
+}

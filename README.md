@@ -1,15 +1,15 @@
 # i3status-zig
 
 A minimal [i3bar JSON protocol](https://swaywm.org) status generator for **swaybar**, written
-in pure Zig with no C dependencies. It is the successor to the i3status-rust setup on this
-NixOS + sway machine and is built to fix the gaps that i3status-rust never solved natively:
+in pure Zig with no C dependencies. It replaces the i3status-rust + proxy setup on this
+NixOS + sway machine and fixes the gaps i3status-rust never solved natively:
 
-* fixed-width blocks (`min_width` + `align`) so values changing (mute, CPU 100%) never shift
-  the bar;
-* native click geometry (`x`, `relative_x`, `width`, `height`, …) for anchored popups such as
-  the calendar;
+* fixed-width blocks (`min_width` + `align`) with adjacent fixed icon/value slots so values
+  changing (mute, CPU 100%) never shift the bar;
+* native click geometry (`x`, `relative_x`, `width`, `height`, …) exposed to external click
+  commands as `I3S_*` environment variables and used by the built-in calendar action;
 * a built-in keyboard-layout block that derives the short layout code (PT/US) from sway's
-  `xkb_layout` and active layout index, with no manual mapping table;
+  `xkb_layout` and active layout index over direct sway IPC, with a small fallback mapping;
 * no proxy wrapper script — swaybar talks to i3status-zig directly.
 
 The exact centre-of-bar clock request is a swaybar limitation (swaybar right-aligns the whole
@@ -17,10 +17,13 @@ status line) and is out of scope.
 
 ## Status
 
-M0 scaffold only. See [doc/plan.md](doc/plan.md), [doc/milestones.md](doc/milestones.md),
-[doc/protocols.md](doc/protocols.md) and the [handover notes](doc/handover.md).
+M0–M4 are implemented and live-tested in swaybar (i3bar protocol loop, keyboard layout over
+sway IPC, core/battery/disk/weather blocks, fixed widths, click actions, calendar anchoring).
+M5 (polish, packaging, helper-script cleanup and release) is next. See [doc/plan.md](doc/plan.md),
+[doc/milestones.md](doc/milestones.md), [doc/protocols.md](doc/protocols.md) and the
+[handover notes](doc/handover.md).
 
-## Build
+## Build and test
 
 Requires Zig 0.17.1.
 
@@ -37,6 +40,114 @@ With Nix (release checkpoint only, see `AGENTS.md`):
 ```sh
 nix build .        # or: nix run .
 ```
+
+## Usage
+
+```sh
+i3status-zig [--config PATH] [--version] [--help] [--calendar]
+```
+
+The status command is `i3status-zig` directly (swaybar writes click events to its stdin and
+reads the i3bar JSON protocol from stdout). Without `--config` it reads
+`$XDG_CONFIG_HOME/i3status-zig/config.zon` (or `~/.config/i3status-zig/config.zon`) if
+present and otherwise uses built-in defaults matching the current bar. `--calendar` toggles
+and anchors `gsimplecal` using the right-aligned fallback position (for a sway keybind).
+
+## Blocks
+
+Default blocks (in bar order, left to right): `cpu`, `memory`, `net` (`wlp7s0`), `sound`,
+`keyboard`, `time`. Additional block kinds available when added to the config:
+`battery` (sysfs; disabled by default until configured) and `disk` (`df`; disabled by
+default until configured); `weather` is a placeholder for now (`lat`/`lon` are parsed but
+unused).
+
+Data sources: `/proc/stat` and `/proc/meminfo` for cpu/memory, `wpctl` for sound, `nmcli` for
+net (`nmcli`/`wpctl` calls have timeouts and cached fallbacks), `/sys/class/power_supply` for
+battery, `df -P -B1` for disk, and direct sway IPC (`$SWAYSOCK`) for keyboard layout, input
+events, outputs/tree and commands.
+
+Fixed widths: icon and value are emitted as adjacent blocks with the same `name`/click
+action, `separator = false`, `separator_block_width = 0`, and per-slot `min_width`/`align`
+(configurable). This keeps the value column fixed even when the icon changes width (e.g. the
+two-glyph muted icon).
+
+## Configuration (ZON)
+
+All fields are optional; missing fields use the defaults below.
+
+```zig
+.{
+    .bar_height = 25,
+    .bar_gap = 4,
+    .popup_margin = 4,
+    .edge_padding = 8,
+    .theme = .{
+        .foreground = "#cdd6f4",
+        .idle_bg = "#00000000",
+        .info_bg = "#89b4fa",
+        .good_bg = "#a6e3a1",
+        .warning_bg = "#f9e2af",
+        .critical_bg = "#f38ba8",
+        .state_fg = "#1e1e2e",
+    },
+    .blocks = .{
+        .{
+            .kind = .cpu,
+            .info = 20, .warning = 60, .critical = 90,
+            .clicks = .{ .{ .button = 1, .cmd = "foot -e btop" } },
+        },
+        .{ .kind = .memory },
+        .{
+            .kind = .net,
+            .device = "wlp7s0",
+            .clicks = .{ .{ .button = 1, .cmd = "wifi-menu" } },
+        },
+        .{
+            .kind = .sound,
+            .clicks = .{ .{ .button = 1, .cmd = "pavucontrol" } },
+        },
+        .{
+            .kind = .keyboard,
+            .clicks = .{ .{ .button = 1, .action = .layout_next } },
+        },
+        .{
+            .kind = .time,
+            .format = "%a %d/%m %R",
+            .clicks = .{ .{ .button = 1, .action = .calendar } },
+        },
+        // Optional, off by default:
+        // .{ .kind = .battery, .battery = "BAT0" },
+        // .{ .kind = .disk, .mount = "/" },
+        // .{ .kind = .weather, .lat = 38.7, .lon = -9.1, .placeholder = "--" },
+    },
+}
+```
+
+Per-block fields: `kind`, `name`, `instance`, `interval_ms`, `icon`, `icon_width`,
+`value_width`, `min_width`, `text_align` (`.left`/`.center`/`.right`; emitted as the i3bar
+`align` field), `split`, `format`, thresholds `info`/`warning`/`critical`, `device`, `sink`,
+`mount`, `battery`, `lat`, `lon`, `placeholder`, and `clicks`.
+
+Click actions: each click entry has `button` (1 left, 2 middle, 3 right), and either `cmd`
+(run via `/bin/sh -c` with the geometry env vars below) or `action` (`.calendar` or
+`.layout_next`). External commands are spawned detached and reaped off the output loop.
+
+### Click environment variables
+
+External click commands receive the parent environment plus:
+
+`I3S_BLOCK_NAME`, `I3S_INSTANCE`, `I3S_BUTTON`, `I3S_EVENT`, `I3S_X`, `I3S_Y`,
+`I3S_RELATIVE_X`, `I3S_RELATIVE_Y`, `I3S_WIDTH`, `I3S_HEIGHT`, `I3S_SCALE`,
+`I3S_CENTER_X` (pixel values rounded to integers; `I3S_CENTER_X = x - relative_x + width/2`).
+
+### Calendar
+
+The built-in `.calendar` action keeps `gsimplecal`: it toggles it (running `gsimplecal`
+again closes it), waits for its window in sway's tree for its size, and anchors it centred
+under the clicked `time` block (`y = output.y + bar_height + gap`) clamped to the focused
+output with `popup_margin`. Multi-output anchoring uses the focused output origin (click
+events carry output-local coordinates and no output id); this single-output limitation is
+known for v1. `close_on_unfocus = 1` in `~/.config/gsimplecal/config` handles outside clicks.
 
 ## License
 
