@@ -15,16 +15,20 @@ pub const Kind = enum {
     weather,
 };
 
-pub const ActionKind = enum {
-    calendar,
+pub const PopupKind = enum {
     volume,
-    layout_next,
+    calendar,
+};
+
+pub const Action = union(enum) {
+    popup: PopupKind,
+    layout_next: void,
 };
 
 pub const ClickConfig = struct {
     button: u8 = 1,
     cmd: ?[]const u8 = null,
-    action: ?ActionKind = null,
+    action: ?Action = null,
 };
 
 pub const BlockConfig = struct {
@@ -142,18 +146,18 @@ pub const default_blocks = [_]BlockConfig{
     .{
         .kind = .sound,
         .clicks = &.{
-            .{ .button = 1, .action = .volume },
+            .{ .button = 1, .action = .{ .popup = .volume } },
             .{ .button = 3, .cmd = "pavucontrol" },
         },
     },
     .{
         .kind = .keyboard,
-        .clicks = &.{.{ .button = 1, .action = .layout_next }},
+        .clicks = &.{.{ .button = 1, .action = .{ .layout_next = {} } }},
     },
     .{
         .kind = .time,
         .format = "%a %d/%m %R",
-        .clicks = &.{.{ .button = 1, .action = .calendar }},
+        .clicks = &.{.{ .button = 1, .action = .{ .popup = .calendar } }},
     },
 };
 
@@ -264,7 +268,7 @@ test "default config preserves current bar blocks and theme" {
     try std.testing.expectEqualStrings("cpu", effectiveName(&cfg.blocks[0]));
     try std.testing.expectEqualStrings("wlp7s0", cfg.blocks[2].device.?);
     try std.testing.expectEqualStrings("foot -e btop", cfg.blocks[0].clicks[0].cmd.?);
-    try std.testing.expectEqual(ActionKind.calendar, cfg.blocks[5].clicks[0].action.?);
+    try std.testing.expectEqual(Action{ .popup = .calendar }, cfg.blocks[5].clicks[0].action.?);
     try std.testing.expectEqualStrings("#89b4fa", cfg.theme.info_bg);
     try std.testing.expectEqual(@as(?[]const u8, null), cfg.font);
     try std.testing.expectEqual(@as(u32, 1000), effectiveInterval(&cfg.blocks[0]));

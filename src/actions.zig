@@ -221,13 +221,13 @@ pub fn dispatch(
                     }
                     outcome.refresh_keyboard = true;
                 },
-                .calendar => {
+                .popup => |kind| {
                     const centre: ?f64 = if (event.width > 0) logicalCenter(block, event) else null;
-                    outcome.popup_request = makePopupRequest(io, gpa, env, cfg, .calendar, centre);
-                },
-                .volume => {
-                    const centre: ?f64 = if (event.width > 0) logicalCenter(block, event) else null;
-                    outcome.popup_request = makePopupRequest(io, gpa, env, cfg, .volume, centre);
+                    const popup_kind: popup.Kind = switch (kind) {
+                        .calendar => .calendar,
+                        .volume => .volume,
+                    };
+                    outcome.popup_request = makePopupRequest(io, gpa, env, cfg, popup_kind, centre);
                 },
             }
         } else if (click.cmd) |cmd| {
@@ -301,12 +301,12 @@ test "default clicks map time to calendar, sound left to volume, right to pavuco
     const cfg: config.Config = .{};
     const time_block = findClickConfig(&cfg, .{ .name = "time", .button = 1 }).?;
     try std.testing.expectEqual(config.Kind.time, time_block.kind);
-    try std.testing.expectEqual(config.ActionKind.calendar, time_block.clicks[0].action.?);
+    try std.testing.expectEqual(config.Action{ .popup = .calendar }, time_block.clicks[0].action.?);
 
     const sound_block = findClickConfig(&cfg, .{ .name = "sound", .button = 1 }).?;
     try std.testing.expectEqual(config.Kind.sound, sound_block.kind);
     try std.testing.expectEqual(@as(usize, 2), sound_block.clicks.len);
-    try std.testing.expectEqual(config.ActionKind.volume, sound_block.clicks[0].action.?);
+    try std.testing.expectEqual(config.Action{ .popup = .volume }, sound_block.clicks[0].action.?);
     try std.testing.expectEqualStrings("pavucontrol", sound_block.clicks[1].cmd.?);
 
     try std.testing.expect(findClickConfig(&cfg, .{ .name = "missing", .button = 1 }) == null);

@@ -131,7 +131,7 @@ All fields are optional; missing fields use the defaults below.
         .{
             .kind = .sound,
             .clicks = .{
-                .{ .button = 1, .action = .volume },
+                .{ .button = 1, .action = .{ .popup = .volume } },
                 .{ .button = 3, .cmd = "pavucontrol" },
             },
         },
@@ -143,7 +143,7 @@ All fields are optional; missing fields use the defaults below.
             .kind = .time,
             .format = "%a %d/%m %R",
             // .centered = true, // at most one block; renders at output centre
-            .clicks = .{ .{ .button = 1, .action = .calendar } },
+            .clicks = .{ .{ .button = 1, .action = .{ .popup = .calendar } } },
         },
         // Optional, off by default:
         // .{ .kind = .battery, .battery = "BAT0" },
@@ -171,8 +171,8 @@ Per-block fields: `kind`, `name`, `instance`, `interval_ms`, `icon`, `icon_width
 `placeholder`, and `clicks`.
 
 Click actions: each click entry has `button` (1 left, 2 middle, 3 right), and either `cmd`
-(run via `/bin/sh -c` with the geometry env vars below) or `action` (`.calendar`, `.volume`
-or `.layout_next`). External commands are spawned detached and reaped off the output loop.
+(run via `/bin/sh -c` with the geometry env vars below) or `action` (`.{ .popup = .volume }`,
+`.{ .popup = .calendar }` or `.layout_next`). External commands are spawned detached and reaped off the output loop.
 Default mapping: time left-click opens the native calendar, sound left-click opens the native
 volume widget, sound right-click opens `pavucontrol`, keyboard left-click switches layout.
 
