@@ -109,8 +109,8 @@ Yes, with two corrections:
    plus built-in calendar toggle/anchor and layout-switch actions.
 5. **Sway IPC**: raw IPC over `$SWAYSOCK` (magic `i3-ipc`, 32-bit lengths/type, JSON) for
    `GET_INPUTS`, `SUBSCRIBE ["input"]`, `GET_OUTPUTS`, `GET_TREE`, `RUN_COMMAND`; layout codes
-   from `xkb_layout` with a small fallback mapping from `xkb_layout_names`; reconnect if sway
-   restarts; hermetic tests with fake payloads.
+   from `xkb_layout` in the config fetched via `GET_CONFIG` / file fallback (no display-name
+   mapping table); reconnect if sway restarts; hermetic tests with fake payloads.
 6. **Data sources**: cpu/memory from `/proc/stat` and `/proc/meminfo`; sound via `wpctl`;
    net/SSID via `nmcli`, with timeouts and cached values; battery from
    `/sys/class/power_supply` plus BlueZ/UPower entries; disk via `df -P -B1` (coreutils);

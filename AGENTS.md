@@ -181,8 +181,12 @@ Full details and snippets: `doc/zig-0.17.md`. Highlights:
   xkbcommon with the compositor's keymap and modifier state.
 * Keyboard layout: `swaymsg -t get_inputs` exposes `xkb_layout_names` (display names, e.g.
   `"Portuguese"`, `"English (US)"`) and `xkb_active_layout_index`/`xkb_active_layout_name`;
-  the short codes (`pt`, `us`) come from the sway config `xkb_layout "pt,us"` line. Subscribe
-  to sway `input` events for updates. Prefer direct sway IPC over spawning `swaymsg`/`jq`.
+  the short codes (`pt`, `us`) come from the sway config `xkb_layout "pt,us"` directive. The
+  block fetches the config via sway IPC `GET_CONFIG` (type 9, file fallback) and parses
+  `xkb_layout` in both block and single-line `input ... xkb_layout "..."` forms. There is no
+  hardcoded display-name mapping; a two-letter active name is used as-is when no config codes
+  exist. Subscribe to sway `input` events for updates. Prefer direct sway IPC over spawning
+  `swaymsg`/`jq`.
 * Current bar: bar height 25, `status_padding 0`, `status_edge_padding 8`,
   `separator_symbol ""`, `font pango:JetBrainsMono Nerd Font 10.5`, Catppuccin Mocha colors,
   tray to the right of the status line. The live sway config runs `i3status-zig` directly as

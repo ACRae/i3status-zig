@@ -13,7 +13,8 @@ fixes the gaps i3status-rust never solved natively:
 * a unique centered bar item (`.centered = true`) rendered at the exact horizontal centre of
   the output, independent of swaybar's right-aligned status line and tray;
 * a built-in keyboard-layout block that derives the short layout code (PT/US) from sway's
-  `xkb_layout` and active layout index over direct sway IPC, with a small fallback mapping;
+  `xkb_layout` directives (fetched via sway IPC `GET_CONFIG`, with config-file fallback) and
+  the active layout index from `GET_INPUTS`;
 * no proxy wrapper script — swaybar talks to i3status-zig directly.
 
 The exact centre-of-bar clock request is a swaybar limitation (swaybar right-aligns the whole

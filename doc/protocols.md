@@ -101,16 +101,17 @@ If `click_events` is true, swaybar writes to the status command's stdin:
 * Socket path: `$SWAYSOCK` (e.g. `/run/user/1000/sway-ipc.1000.1540.sock`).
 * Wire format: 6-byte magic `i3-ipc`, u32 little-endian payload length, u32 little-endian
   message type, then JSON payload. Types include `RUN_COMMAND` (0), `GET_OUTPUTS` (3),
-  `GET_TREE` (4), `GET_INPUTS` (100), `SUBSCRIBE` (2); replies have `(1 << 31)` bit set and
-  carry a matching type. Subscriptions produce a reply then event messages of the subscribed
+  `GET_TREE` (4), `GET_BAR_CONFIG` (6), `GET_CONFIG` (9), `GET_INPUTS` (100), `SUBSCRIBE` (2);
+  replies have `(1 << 31)` bit set and carry a matching type. Subscriptions produce a reply then event messages of the subscribed
   type (e.g. `input`, bit set).
 * `GET_INPUTS` returns input devices; keyboard entries include:
   `xkb_layout_names` (display names, e.g. `["Portuguese","English (US)"]`),
   `xkb_active_layout_index` (0-based index), `xkb_active_layout_name` (display name).
   Layout codes like `pt`/`us` are not in the IPC reply; they come from sway's config
-  `input type:keyboard { xkb_layout "pt,us" }` (first keyboard input block). The installed
-  helper `sway-kb-label` uses exactly this: read the `xkb_layout` line, split on `,`, pick the
-  active index, uppercase the code.
+  `input type:keyboard { xkb_layout "pt,us" }` directive. `GET_CONFIG` (type 9) returns JSON
+  `{ "config": "..." }` with the main config text (includes are not expanded). i3status-zig
+  parses `xkb_layout` directives in both block and single-line forms (ignoring comments),
+  splits on `,`, picks the active index, and uppercases the code.
 * `RUN_COMMAND` with `"input type:keyboard xkb_switch_layout next"` switches layout (same as
   the keybind). Verified on sway 1.12: the `RUN_COMMAND` payload is the raw command string
   (not JSON-quoted; e.g. bytes `reload` or `[app_id="gsimplecal"] move absolute position X Y`),

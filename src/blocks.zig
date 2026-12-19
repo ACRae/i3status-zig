@@ -259,17 +259,26 @@ pub const BlockState = struct {
     }
 
     fn refreshKeyboard(self: *BlockState, io: Io, gpa: std.mem.Allocator, env: *const std.process.Environ.Map) void {
-        var path_buf: [512]u8 = undefined;
-        const config_path = if (env.get("SWAY_CONFIG")) |p| p else blk: {
-            const home = env.get("HOME") orelse return;
-            break :blk std.mem.print(&path_buf, "{s}/.config/sway/config", .{home}) catch return;
-        };
-        const config_text = readSmallFile(io, gpa, config_path, 256 * 1024) catch return;
-        defer gpa.free(config_text);
-
         const sock = env.get("SWAYSOCK") orelse return;
         const inputs = sway.getInputs(gpa, io, sock) catch return;
         defer gpa.free(inputs);
+
+        var config_owned: ?[]u8 = null;
+        defer if (config_owned) |text| gpa.free(text);
+        const config_text: []const u8 = blk: {
+            if (sway.getConfig(gpa, io, sock)) |text| {
+                config_owned = text;
+                break :blk text;
+            } else |_| {}
+            var path_buf: [512]u8 = undefined;
+            const config_path = if (env.get("SWAY_CONFIG")) |p| p else blk_path: {
+                const home = env.get("HOME") orelse return;
+                break :blk_path std.mem.print(&path_buf, "{s}/.config/sway/config", .{home}) catch return;
+            };
+            const text = readSmallFile(io, gpa, config_path, 256 * 1024) catch return;
+            config_owned = text;
+            break :blk text;
+        };
 
         var arena_inst = std.heap.ArenaAllocator.init(gpa);
         defer arena_inst.deinit();

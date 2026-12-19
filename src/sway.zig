@@ -8,6 +8,7 @@ pub const msg_subscribe: u32 = 2;
 pub const msg_get_outputs: u32 = 3;
 pub const msg_get_tree: u32 = 4;
 pub const msg_get_bar_config: u32 = 6;
+pub const msg_get_config: u32 = 9;
 pub const msg_get_inputs: u32 = 100;
 
 pub const magic = "i3-ipc";
@@ -158,6 +159,23 @@ pub fn getInputs(gpa: std.mem.Allocator, io: Io, socket_path: []const u8) ![]u8 
     return request(gpa, io, socket_path, msg_get_inputs, "", 500);
 }
 
+/// Extracts the raw config text from a GET_CONFIG JSON reply.
+pub fn parseConfigReply(gpa: std.mem.Allocator, reply: []const u8) ![]u8 {
+    var parsed = try std.json.parseFromSlice(std.json.Value, gpa, reply, .{});
+    defer parsed.deinit();
+    if (parsed.value != .object) return error.BadConfigReply;
+    const config_value = parsed.value.object.get("config") orelse return error.BadConfigReply;
+    if (config_value != .string) return error.BadConfigReply;
+    return gpa.dupe(u8, config_value.string);
+}
+
+/// Returns the active sway config text via GET_CONFIG.
+pub fn getConfig(gpa: std.mem.Allocator, io: Io, socket_path: []const u8) ![]u8 {
+    const reply = try request(gpa, io, socket_path, msg_get_config, "", 500);
+    defer gpa.free(reply);
+    return parseConfigReply(gpa, reply);
+}
+
 pub fn getOutputs(gpa: std.mem.Allocator, io: Io, socket_path: []const u8) ![]u8 {
     return request(gpa, io, socket_path, msg_get_outputs, "", 500);
 }
@@ -281,17 +299,55 @@ pub fn parseActiveLayout(allocator: std.mem.Allocator, json: []const u8) !?Layou
     return null;
 }
 
-/// Parses layout codes from the first `xkb_layout "pt,us"` line in sway config.
+fn stripSwayComment(line: []const u8) []const u8 {
+    var in_quote = false;
+    var i: usize = 0;
+    while (i < line.len) : (i += 1) {
+        if (line[i] == '"') {
+            in_quote = !in_quote;
+        } else if (line[i] == '#' and !in_quote) {
+            return line[0..i];
+        }
+    }
+    return line;
+}
+
+fn findToken(line: []const u8, token: []const u8) ?usize {
+    if (line.len < token.len) return null;
+    var i: usize = 0;
+    while (i + token.len <= line.len) : (i += 1) {
+        if (!std.mem.eql(u8, line[i .. i + token.len], token)) continue;
+        const before_ok = i == 0 or line[i - 1] == ' ' or line[i - 1] == '\t';
+        const after = i + token.len;
+        const after_ok = after < line.len and (line[after] == ' ' or line[after] == '\t');
+        if (before_ok and after_ok) return i;
+    }
+    return null;
+}
+
+fn parseLayoutValueAfter(line: []const u8, token_end: usize) ?[]const u8 {
+    var i = token_end;
+    while (i < line.len and (line[i] == ' ' or line[i] == '\t')) i += 1;
+    if (i >= line.len) return null;
+    if (line[i] == '"') {
+        const start = i + 1;
+        const end = std.mem.findScalar(u8, line[start..], '"') orelse return null;
+        return line[start .. start + end];
+    }
+    var end = i;
+    while (end < line.len and line[end] != ' ' and line[end] != '\t') end += 1;
+    return line[i..end];
+}
+
+/// Parses layout codes from any `xkb_layout "pt,us"` directive in sway config,
+/// including indented block form and single-line `input ... xkb_layout ...`.
 pub fn parseXkbLayoutCodes(allocator: std.mem.Allocator, config_text: []const u8) ![]const []const u8 {
     var lines = std.mem.splitScalar(u8, config_text, '\n');
     while (lines.next()) |raw_line| {
-        const line = std.mem.trim(u8, raw_line, " \t\r");
-        if (!std.mem.startsWith(u8, line, "xkb_layout")) continue;
-        if (line.len > "xkb_layout".len and line["xkb_layout".len] != ' ' and line["xkb_layout".len] != '\t') continue;
-        const first_quote = std.mem.findScalar(u8, line, '"') orelse continue;
-        const rest = line[first_quote + 1 ..];
-        const end_quote = std.mem.findScalar(u8, rest, '"') orelse continue;
-        const value = rest[0..end_quote];
+        const line = std.mem.trim(u8, stripSwayComment(raw_line), " \t\r");
+        if (line.len == 0) continue;
+        const pos = findToken(line, "xkb_layout") orelse continue;
+        const value = parseLayoutValueAfter(line, pos + "xkb_layout".len) orelse continue;
 
         var codes: std.ArrayList([]const u8) = .empty;
         errdefer codes.deinit(allocator);
@@ -301,49 +357,10 @@ pub fn parseXkbLayoutCodes(allocator: std.mem.Allocator, config_text: []const u8
             if (code.len == 0) continue;
             try codes.append(allocator, try allocator.dupe(u8, code));
         }
-        return try codes.toOwnedSlice(allocator);
+        if (codes.items.len > 0) return try codes.toOwnedSlice(allocator);
+        codes.deinit(allocator);
     }
     return &.{};
-}
-
-fn fallbackLayoutCode(name: []const u8) ?[]const u8 {
-    if (containsIgnoreCase(name, "portug")) return "pt";
-    if (containsIgnoreCase(name, "english") and containsIgnoreCase(name, "us")) return "us";
-    if (containsIgnoreCase(name, "united states")) return "us";
-    if (containsIgnoreCase(name, "english") and containsIgnoreCase(name, "uk")) return "gb";
-    if (containsIgnoreCase(name, "united kingdom")) return "gb";
-    if (containsIgnoreCase(name, "spanish")) return "es";
-    if (containsIgnoreCase(name, "french")) return "fr";
-    if (containsIgnoreCase(name, "german")) return "de";
-    if (containsIgnoreCase(name, "italian")) return "it";
-    if (containsIgnoreCase(name, "dutch")) return "nl";
-    if (containsIgnoreCase(name, "polish")) return "pl";
-    if (containsIgnoreCase(name, "swedish")) return "se";
-    if (containsIgnoreCase(name, "norwegian")) return "no";
-    if (containsIgnoreCase(name, "danish")) return "dk";
-    if (containsIgnoreCase(name, "finnish")) return "fi";
-    if (containsIgnoreCase(name, "czech")) return "cz";
-    if (containsIgnoreCase(name, "japanese")) return "jp";
-    if (containsIgnoreCase(name, "chinese")) return "cn";
-    if (name.len == 2) return name;
-    return null;
-}
-
-fn containsIgnoreCase(haystack: []const u8, needle: []const u8) bool {
-    if (needle.len == 0) return true;
-    if (haystack.len < needle.len) return false;
-    var i: usize = 0;
-    while (i + needle.len <= haystack.len) : (i += 1) {
-        var ok = true;
-        for (needle, 0..) |nc, j| {
-            if (std.ascii.toLower(haystack[i + j]) != std.ascii.toLower(nc)) {
-                ok = false;
-                break;
-            }
-        }
-        if (ok) return true;
-    }
-    return false;
 }
 
 /// Selects and uppercases the active layout code from sway config + GET_INPUTS.
@@ -371,7 +388,12 @@ pub fn selectLayoutCode(
             }
             break :blk info.active_name;
         };
-        if (name) |n| selected = fallbackLayoutCode(n);
+        // If sway/XKB already reports a two-letter code as the display name,
+        // use it directly. Display names such as "Portuguese" have no reliable
+        // code here; the config directive is the source of truth.
+        if (name) |n| {
+            if (n.len == 2) selected = n;
+        }
     }
     if (selected == null and codes.len > 0) selected = codes[0];
     const code = selected orelse return null;
@@ -514,7 +536,7 @@ test "keyboard layout detection from config plus active index" {
     try std.testing.expectEqualStrings("PT", code0);
 }
 
-test "keyboard layout fallback mapping and unusual configs" {
+test "keyboard layout missing codes and unusual configs" {
     const gpa = std.testing.allocator;
     var arena_inst = std.heap.ArenaAllocator.init(gpa);
     defer arena_inst.deinit();
@@ -523,8 +545,14 @@ test "keyboard layout fallback mapping and unusual configs" {
     const inputs =
         \\[{"type":"keyboard","xkb_layout_names":["Portuguese"],"xkb_active_layout_index":0,"xkb_active_layout_name":"Portuguese"}]
     ;
-    const code = (try selectLayoutCode(arena_inst.allocator(), config, inputs)).?;
-    try std.testing.expectEqualStrings("PT", code);
+    try std.testing.expect((try selectLayoutCode(arena_inst.allocator(), config, inputs)) == null);
+
+    // A two-letter display name is already a usable code.
+    const short_name =
+        \\[{"type":"keyboard","xkb_layout_names":["us"],"xkb_active_layout_index":0,"xkb_active_layout_name":"us"}]
+    ;
+    const code = (try selectLayoutCode(arena_inst.allocator(), config, short_name)).?;
+    try std.testing.expectEqualStrings("US", code);
 
     const no_keyboard =
         \\[{"type":"pointer","identifier":"x"}]
@@ -532,19 +560,44 @@ test "keyboard layout fallback mapping and unusual configs" {
     try std.testing.expect((try selectLayoutCode(arena_inst.allocator(), config, no_keyboard)) == null);
 }
 
-test "xkb_layout parsing ignores other lines and trims" {
+test "GET_CONFIG reply extracts unescaped config text" {
+    const gpa = std.testing.allocator;
+    const reply =
+        \\{ "config": "input type:keyboard {\n    xkb_layout \"pt,us\"\n}\n" }
+    ;
+    const text = try parseConfigReply(gpa, reply);
+    defer gpa.free(text);
+    try std.testing.expectEqualStrings("input type:keyboard {\n    xkb_layout \"pt,us\"\n}\n", text);
+}
+
+test "xkb_layout parsing handles block, single-line, comments and trims" {
     const gpa = std.testing.allocator;
     var arena_inst = std.heap.ArenaAllocator.init(gpa);
     defer arena_inst.deinit();
     const text =
         \\set $mod Mod4
-        \\xkb_layout " pt , us "
+        \\# xkb_layout "fr"
+        \\input type:keyboard xkb_layout " pt , us " # inline comment
         \\xkb_variant " , intl"
     ;
     const codes = try parseXkbLayoutCodes(arena_inst.allocator(), text);
     try std.testing.expectEqual(@as(usize, 2), codes.len);
     try std.testing.expectEqualStrings("pt", codes[0]);
     try std.testing.expectEqualStrings("us", codes[1]);
+
+    const block =
+        \\input type:keyboard {
+        \\    xkb_layout "de,fr"
+        \\}
+    ;
+    const block_codes = try parseXkbLayoutCodes(arena_inst.allocator(), block);
+    try std.testing.expectEqual(@as(usize, 2), block_codes.len);
+    try std.testing.expectEqualStrings("de", block_codes[0]);
+    try std.testing.expectEqualStrings("fr", block_codes[1]);
+
+    const empty = "input type:keyboard {\n xkb_layout \",\"\n}\n";
+    const no_codes = try parseXkbLayoutCodes(arena_inst.allocator(), empty);
+    try std.testing.expectEqual(@as(usize, 0), no_codes.len);
 }
 
 test "focused output lookup" {

@@ -62,10 +62,10 @@ Deliverables:
 * `src/sway.zig`: raw sway IPC over `$SWAYSOCK` (`GET_INPUTS`, `SUBSCRIBE ["input"]`,
   `RUN_COMMAND`; `GET_OUTPUTS`/`GET_TREE` for M4); message framing (magic `i3-ipc`, lengths,
   types), JSON decoding; reconnect if sway restarts.
-* Keyboard-layout block: read `xkb_layout` codes from sway config (first keyboard input
-  block); fallback to a small mapping from `xkb_layout_names`; track active index via
+* Keyboard-layout block: read `xkb_layout` codes from sway config (`GET_CONFIG` via sway
+  IPC with config-file fallback; block and single-line forms); track active index via
   `GET_INPUTS` and `input` events; emit uppercase code (PT/US); click → `RUN_COMMAND
-  "input type:keyboard xkb_switch_layout next"`.
+  "input type:keyboard xkb_switch_layout next"`. No display-name mapping table.
 * Tests: IPC framing encode/decode, layout code selection from config + index, fallback
   mapping; hermetic (fake payloads, no real socket).
 

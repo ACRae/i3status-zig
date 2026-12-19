@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Remove the hardcoded language-name fallback table for keyboard layout codes. Layout codes
+  now come only from sway's `xkb_layout` directives: config text is fetched via sway IPC
+  `GET_CONFIG` (with config-file fallback) and parsed in both block and single-line
+  `input ... xkb_layout "..."` forms, with comments stripped and empty code lists skipped.
+
 ## v0.1.1 — 2026-12-19
 
 - Set cursor shape explicitly through `wp_cursor_shape_manager_v1` on native surfaces
