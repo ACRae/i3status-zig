@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.2 — 2026-12-19
 
 - Remove the hardcoded language-name fallback table for keyboard layout codes. Layout codes
   now come only from sway's `xkb_layout` directives: config text is fetched via sway IPC
