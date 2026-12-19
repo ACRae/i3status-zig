@@ -31,8 +31,8 @@ next. See [doc/plan.md](doc/plan.md),
 ## Build and test
 
 Requires Zig 0.17.1 plus the Pango/Cairo development/shared libraries (PangoCairo, Pango,
-Cairo, GObject, GLib). The flake devShell provides `zig`, `pkg-config`, `pango`, `cairo` and
-`glib`; on this NixOS machine plain `zig build` also finds the 64-bit Nix store dev files when
+Cairo, GObject, GLib) and libxkbcommon. The flake devShell provides `zig`, `pkg-config`,
+`pango`, `cairo`, `glib` and `libxkbcommon`; on this NixOS machine plain `zig build` also finds the 64-bit Nix store dev files when
 `pkg-config` is not on PATH.
 
 ```sh
@@ -121,6 +121,7 @@ All fields are optional; missing fields use the defaults below.
         .border = "#585b70",
         .calendar = .{ .width = 216, .height = 206, .week_start = .monday },
         .volume = .{ .sink = null, .width = 72, .height = 210, .rail_width = 4, .knob_width = 20, .knob_height = 8 },
+        .wifi = .{ .width = 560, .row_height = 24, .max_rows = 12, .refresh_interval_ms = 1000, .rescan_interval_ms = 10000 },
     },
     .blocks = .{
         .{
@@ -132,7 +133,7 @@ All fields are optional; missing fields use the defaults below.
         .{
             .kind = .net,
             .device = "wlp7s0",
-            .clicks = .{ .{ .button = 1, .cmd = "wifi-menu" } },
+            .clicks = .{ .{ .button = 1, .action = .{ .widget = .wifi } } },
         },
         .{
             .kind = .sound,
@@ -178,8 +179,9 @@ background from `GET_BAR_CONFIG`, fallback `#1e1e2e`), `surface`/`surface_alt`/`
 geometry, `week_start = .monday` or `.sunday`), `volume` (`sink` — null uses the sound
 block's `sink` or `@DEFAULT_AUDIO_SINK@` — plus width, height, slim rail and knob geometry),
 `disk` (width, row_height, margin, bar_height, name_gap, numbers_gap) for the all-disks
-usage popup, and `battery` (width, row_height, margin, name_gap, value_gap) for the all-batteries
-popup.
+usage popup, `battery` (width, row_height, margin, name_gap, value_gap) for the all-batteries popup,
+and `wifi` (width, row_height, margin, max_rows, refresh_interval_ms, rescan_interval_ms,
+prompt, scanning_label) for the Wi-Fi widget.
 
 Per-block fields: `kind`, `name`, `instance`, `interval_ms`, `icon`, `icon_width`,
 `value_width`, `min_width`, `text_align` (`.left`/`.center`/`.right`; emitted as the i3bar
@@ -232,6 +234,18 @@ Left click opens a vertical list of all discovered battery devices: model/name o
 level or percent in the middle-right, and raw status (`Discharging`, `Charging`, `Full`, …) on
 the right. The bar block itself shows the worst/lowest battery using icon + level/percent and
 state colors.
+
+### Wi-Fi widget (`.{ .widget = .wifi }`)
+
+Left click on the network block opens a native Wi-Fi list anchored under it. It auto-refreshes
+(no `r) rescan` entry): triggers `nmcli device wifi rescan` on open and every 10s while open,
+and polls the cached NetworkManager list every 1s while preserving selection/filter. Typing
+filters SSIDs (case-insensitive substring), arrows move, Enter/click connects, Esc closes.
+Saved profiles use `nmcli connection up id`; open networks connect directly; new secured
+networks show an inline masked password prompt (Enter connects, Esc returns to list).
+Successful connections keep the widget open showing `Connected to SSID`. There is no nmtui
+row; `wifi-menu` remains available as an external `cmd` if wanted. Keyboard text uses the
+compositor's xkb keymap/layout via xkbcommon.
 
 ### Native popup widgets
 

@@ -15,8 +15,9 @@ const calendar_widget = @import("../widgets/calendar.zig");
 const volume_widget = @import("../widgets/volume.zig");
 const disk_widget = @import("../widgets/disk.zig");
 const battery_widget = @import("../widgets/battery.zig");
+const wifi_widget = @import("../widgets/wifi.zig");
 
-pub const Kind = enum { calendar, volume, disk, battery };
+pub const Kind = enum { calendar, volume, disk, battery, wifi };
 
 pub const Request = struct {
     kind: Kind,
@@ -31,6 +32,7 @@ pub fn widgetSize(kind: Kind, cfg: *const config.Config) struct { width: i32, he
         .volume => .{ .width = cfg.widgets.volume.width, .height = cfg.widgets.volume.height },
         .disk => .{ .width = cfg.widgets.disk.width, .height = 0 }, // actual height computed by widget
         .battery => .{ .width = cfg.widgets.battery.width, .height = 0 },
+        .wifi => .{ .width = cfg.widgets.wifi.width, .height = cfg.widgets.wifi.margin * 2 + cfg.widgets.wifi.row_height * 2 + @as(i32, @intCast(cfg.widgets.wifi.max_rows)) * cfg.widgets.wifi.row_height },
     };
 }
 
@@ -39,6 +41,7 @@ const Widget = union(enum) {
     volume: volume_widget.Widget,
     disk: disk_widget.Widget,
     battery: battery_widget.Widget,
+    wifi: wifi_widget.Widget,
 };
 
 fn measureWidget(widget: *const Widget, cfg: *const config.Config) struct { width: i32, height: i32 } {
@@ -51,6 +54,10 @@ fn measureWidget(widget: *const Widget, cfg: *const config.Config) struct { widt
             break :blk .{ .width = s.width, .height = s.height };
         },
         .battery => |*w| blk: {
+            const s = w.size();
+            break :blk .{ .width = s.width, .height = s.height };
+        },
+        .wifi => |*w| blk: {
             const s = w.size();
             break :blk .{ .width = s.width, .height = s.height };
         },
@@ -162,7 +169,7 @@ pub const Manager = struct {
         if (self.widget) |*w| {
             switch (w.*) {
                 .volume => |*v| return v.takeSoundDirty(),
-                .calendar, .disk, .battery => {},
+                .calendar, .disk, .battery, .wifi => {},
             }
         }
         return false;
@@ -194,6 +201,7 @@ pub const Manager = struct {
             .volume => .{ .volume = volume_widget.Widget.init(self.io, self.gpa, &self.cfg.widgets.volume, soundSink(self.cfg)) },
             .disk => .{ .disk = disk_widget.Widget.init(self.io, self.gpa, &self.cfg.widgets.disk) },
             .battery => .{ .battery = battery_widget.Widget.init(self.io, self.gpa, &self.cfg.widgets.battery) },
+            .wifi => .{ .wifi = wifi_widget.Widget.init(self.io, self.gpa, &self.cfg.widgets.wifi) },
         };
         const size = measureWidget(&self.widget.?, self.cfg);
         self.width = size.width;
@@ -266,6 +274,12 @@ pub const Manager = struct {
             }
             d.deinit();
             self.display = null;
+        }
+        if (self.widget) |*w| {
+            switch (w.*) {
+                .wifi => |*wifi| wifi.deinit(),
+                else => {},
+            }
         }
         self.active = false;
         self.configured = false;
@@ -371,6 +385,7 @@ pub const Manager = struct {
                 .volume => |*vol| vol.render(&canvas, palette),
                 .disk => |*disk| disk.render(&canvas, palette),
                 .battery => |*bat| bat.render(&canvas, palette),
+                .wifi => |*wifi| wifi.render(&canvas, palette),
             }
         }
 
@@ -404,6 +419,7 @@ pub const Manager = struct {
                 .calendar => |*cal| changed = cal.pointerPress(self.pointer_x, self.pointer_y),
                 .volume => |*vol| changed = vol.pointerPress(self.pointer_x, self.pointer_y),
                 .disk, .battery => {},
+                .wifi => |*wifi| changed = wifi.pointerPress(self.pointer_x, self.pointer_y),
             }
         }
         if (changed) self.draw();
@@ -413,7 +429,7 @@ pub const Manager = struct {
         if (self.widget) |*w| {
             switch (w.*) {
                 .volume => |*vol| vol.pointerRelease(),
-                .calendar, .disk, .battery => {},
+                .calendar, .disk, .battery, .wifi => {},
             }
         }
     }
@@ -422,7 +438,7 @@ pub const Manager = struct {
         if (self.widget) |*w| {
             switch (w.*) {
                 .volume => |*vol| vol.pointerLeave(),
-                .calendar, .disk, .battery => {},
+                .calendar, .disk, .battery, .wifi => {},
             }
         }
     }
@@ -477,7 +493,7 @@ pub const Manager = struct {
                     if (self.widget) |*w| {
                         switch (w.*) {
                             .volume => |*vol| changed = vol.pointerMotion(self.pointer_x, self.pointer_y),
-                            .calendar, .disk, .battery => {},
+                            .calendar, .disk, .battery, .wifi => {},
                         }
                     }
                     if (changed) self.draw();
@@ -510,18 +526,34 @@ pub const Manager = struct {
                     const key = std.mem.readInt(u32, ev.payload[8..12], .little);
                     const state = std.mem.readInt(u32, ev.payload[12..16], .little);
                     if (state != 1) return;
-                    if (key == 1 or key == 9) { // KEY_ESC (evdev and xkb-offset variants)
-                        self.closePopup();
-                        return;
-                    }
-                    var changed = false;
                     if (self.widget) |*w| {
                         switch (w.*) {
-                            .calendar => |*cal| changed = cal.key(key),
+                            .wifi => |*wifi| {
+                                var kbuf: [16]u8 = undefined;
+                                const text = d.keyText(key, &kbuf);
+                                const outcome = wifi.key(key, text);
+                                if (outcome.close) {
+                                    self.closePopup();
+                                } else if (outcome.changed) {
+                                    self.draw();
+                                }
+                                return;
+                            },
+                            .calendar => |*cal| {
+                                if (key == 1) {
+                                    self.closePopup();
+                                    return;
+                                }
+                                if (cal.key(key)) self.draw();
+                                return;
+                            },
                             .volume, .disk, .battery => {},
                         }
                     }
-                    if (changed) self.draw();
+                    if (key == 1) { // KEY_ESC (evdev)
+                        self.closePopup();
+                        return;
+                    }
                 },
                 else => {},
             }
@@ -542,6 +574,23 @@ pub const Manager = struct {
                     self.fail();
                     return;
                 };
+            }
+        }
+    }
+
+    pub fn maxPollTimeoutMs(self: *const Manager) ?i32 {
+        if (self.active and self.kind == .wifi) return 100;
+        return null;
+    }
+
+    pub fn tick(self: *Manager, now_ms: i64) void {
+        if (!self.active) return;
+        if (self.widget) |*w| {
+            switch (w.*) {
+                .wifi => |*wifi| {
+                    if (wifi.tick(now_ms)) self.draw();
+                },
+                else => {},
             }
         }
     }

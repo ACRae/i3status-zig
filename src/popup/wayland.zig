@@ -7,6 +7,7 @@
 const std = @import("std");
 const Io = std.Io;
 const linux = std.os.linux;
+const xkb = @import("xkb.zig");
 
 pub const ObjectKind = enum {
     unknown,
@@ -63,6 +64,7 @@ pub const msg = struct {
     pub const keyboard_enter: u16 = 1;
     pub const keyboard_leave: u16 = 2;
     pub const keyboard_key: u16 = 3;
+    pub const keyboard_modifiers: u16 = 4;
 
     pub const layer_shell_get_layer_surface: u16 = 0;
 
@@ -162,6 +164,7 @@ pub const Display = struct {
     pending_fds: [8]std.posix.fd_t = undefined,
     pending_fd_count: usize = 0,
     closed: bool = false,
+    keyboard_map: xkb.Keyboard = .{},
 
     pub fn connect(gpa: std.mem.Allocator, io: Io, env: *const std.process.Environ.Map) !Display {
         const runtime = env.get("XDG_RUNTIME_DIR") orelse return error.NoWayland;
@@ -195,6 +198,29 @@ pub const Display = struct {
 
     pub fn deinit(self: *Display) void {
         self.closeConnection();
+        self.keyboard_map.deinit();
+    }
+
+    pub fn keyText(self: *Display, evdev_keycode: u32, buf: *[16]u8) []const u8 {
+        return self.keyboard_map.keyText(evdev_keycode, buf);
+    }
+
+    fn loadKeymapFd(self: *Display, fd: std.posix.fd_t, format: u32, size: u32) void {
+        defer closeFd(fd);
+        if (format != 1 or size == 0 or size > 2 * 1024 * 1024) return;
+        const alloc_size: usize = @as(usize, @intCast(size)) + 1;
+        const buf = self.gpa.alloc(u8, alloc_size) catch return;
+        defer self.gpa.free(buf);
+        var total: usize = 0;
+        while (total < size) {
+            const n = std.posix.read(fd, buf[total..@intCast(size)]) catch break;
+            if (n == 0) break;
+            total += n;
+        }
+        if (total == 0) return;
+        buf[total] = 0;
+        const text: [:0]u8 = buf[0..total :0];
+        self.keyboard_map.loadKeymap(text);
     }
 
     pub fn allocId(self: *Display, kind: ObjectKind) !u32 {
@@ -393,14 +419,29 @@ pub const Display = struct {
             }
             if (kind == .keyboard and opcode == msg.keyboard_keymap) {
                 // Format + fd + size; fd arg arrives in ancillary data.
+                var keymap_fd: ?std.posix.fd_t = null;
                 if (self.pending_fd_count > 0) {
-                    const fd = self.pending_fds[0];
+                    keymap_fd = self.pending_fds[0];
                     var i: usize = 1;
                     while (i < self.pending_fd_count) : (i += 1) {
                         self.pending_fds[i - 1] = self.pending_fds[i];
                     }
                     self.pending_fd_count -= 1;
-                    closeFd(fd);
+                }
+                const keymap_format: u32 = if (payload.len >= 4) std.mem.readInt(u32, payload[0..4], .little) else 0;
+                const keymap_size: u32 = if (payload.len >= 8) std.mem.readInt(u32, payload[4..8], .little) else 0;
+                if (keymap_fd) |fd| {
+                    self.loadKeymapFd(fd, keymap_format, keymap_size);
+                }
+                continue;
+            }
+            if (kind == .keyboard and opcode == msg.keyboard_modifiers) {
+                if (payload.len >= 20) {
+                    const depressed = std.mem.readInt(u32, payload[4..8], .little);
+                    const latched = std.mem.readInt(u32, payload[8..12], .little);
+                    const locked = std.mem.readInt(u32, payload[12..16], .little);
+                    const group = std.mem.readInt(u32, payload[16..20], .little);
+                    self.keyboard_map.updateModifiers(depressed, latched, locked, group);
                 }
                 continue;
             }

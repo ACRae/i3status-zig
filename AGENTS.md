@@ -59,12 +59,14 @@ src/popup/          popup host + shared UI/rendering infrastructure
   manager.zig       generic layer-shell popup host (lifecycle, buffers, input, widget dispatch)
   ui.zig            shared Rect/Rgb/Palette/Cairo Canvas
   text.zig          Pango/Cairo text rendering matching swaybar font options
+  xkb.zig           xkbcommon wrapper for keyboard input using compositor keymap
   wayland.zig       minimal raw Wayland client (wl_shm, layer-shell, seat/pointer/keyboard)
 src/widgets/        native widget modules
   calendar.zig      calendar widget (date math, month grid, hit testing)
   volume.zig        vertical volume widget (wpctl, slim rail, hit testing)
   disk.zig          disk usage widget (all local disks, deduped)
   battery.zig       battery list widget (sysfs + UPower BlueZ batteries)
+  wifi.zig          Wi-Fi list widget (nmcli auto-refresh, filter, password input)
 src/centered/       unique top-center layer-shell bar item (`.centered = true`)
 build.zig(+.zon)    build; `zig build test` runs unit tests
 flake.nix           package (zigStdenv + zig.hook, ReleaseSafe) and dev shell
@@ -77,7 +79,8 @@ Keep the file layout in the plan; if a decision changes it, update `doc/plan.md`
 ## Commands
 
 Requires Zig 0.17.1 plus system Pango/Cairo development libraries (PangoCairo, Pango, Cairo,
-GObject, GLib). The flake devShell includes `zig`, `pkg-config`, `pango`, `cairo`, `glib`;
+GObject, GLib) and libxkbcommon. The flake devShell includes `zig`, `pkg-config`, `pango`,
+`cairo`, `glib`, `libxkbcommon`;
 plain `zig build` on this NixOS machine falls back to discovering the 64-bit Nix store dev
 files when `pkg-config` is not on PATH.
 
@@ -185,7 +188,7 @@ Full details and snippets: `doc/zig-0.17.md`. Highlights:
 
 * Scope: keep v1 small. Do not add dependencies, blocks or abstractions beyond the current
   milestone without updating `doc/plan.md` and `doc/milestones.md`. No third-party Zig
-  dependencies; C interop is limited to system Pango/Cairo for native popup text rendering.
+  dependencies; C interop is limited to system Pango/Cairo (text) and xkbcommon (keyboard input).
 * Platform: Linux only (NixOS + sway is the reference). No cross-platform stubs; sway IPC only.
 * Tests: unit-test pure logic (JSON streaming/framing, click-event parsing, block formatting,
   config parsing, sway IPC message encoding, key-layout code selection). Tests must be
@@ -216,7 +219,7 @@ widget on sound left-click, `pavucontrol` on sound right-click), runtime Pango/C
 matching the bar font, and `--calendar` fallback standalone popup. The live sway config runs `i3status-zig`
 directly; old helper scripts remain on disk but are unreferenced. Weather is a placeholder and
 battery/disk/weather are available via config (disk popup, battery auto-scan/worst summary +
-all-batteries popup with capacity_level fallback,
+all-batteries popup with capacity_level fallback, Wi-Fi widget with auto-refresh/filter/password,
 config-driven HTTP weather with API/credentials/locations; no API configured in the default
 live user config, so weather remains commented placeholder example). Next is **M5 — polish,
 packaging and release**: `--log-level`, richer config validation diagnostics, final docs/README pass,

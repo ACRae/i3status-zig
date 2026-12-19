@@ -19,7 +19,7 @@
           src = self;
 
           nativeBuildInputs = [ pkgs.zig.hook pkgs.pkg-config ];
-          buildInputs = [ pkgs.pango pkgs.cairo pkgs.glib ];
+          buildInputs = [ pkgs.pango pkgs.cairo pkgs.glib pkgs.libxkbcommon ];
           zigBuildFlags = [ "-Doptimize=ReleaseSafe" ];
           zigCheckFlags = [ "-Doptimize=ReleaseSafe" ];
 
@@ -34,7 +34,7 @@
       });
 
       devShells = forAllSystems (pkgs: {
-        default = pkgs.mkShell { packages = [ pkgs.zig pkgs.pkg-config pkgs.pango pkgs.cairo pkgs.glib ]; };
+        default = pkgs.mkShell { packages = [ pkgs.zig pkgs.pkg-config pkgs.pango pkgs.cairo pkgs.glib pkgs.libxkbcommon ]; };
       });
     };
 }

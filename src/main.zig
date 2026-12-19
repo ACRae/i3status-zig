@@ -259,7 +259,10 @@ pub fn main(init: std.process.Init) !void {
         var timeout_i64: i64 = min_due - now;
         if (timeout_i64 < 0) timeout_i64 = 0;
         if (timeout_i64 > 1000) timeout_i64 = 1000;
-        const timeout_ms: i32 = @intCast(timeout_i64);
+        var timeout_ms: i32 = @intCast(timeout_i64);
+        if (popups.maxPollTimeoutMs()) |cap| {
+            if (timeout_ms > cap) timeout_ms = cap;
+        }
 
         var fds: [4]std.posix.pollfd = undefined;
         var nfds: usize = 0;
@@ -342,6 +345,8 @@ pub fn main(init: std.process.Init) !void {
             }
         }
 
+        popups.tick(nowMs(io));
+
         if (popups.takeSoundDirty()) {
             for (states) |*state| {
                 if (state.cfg.kind == .sound) state.next_due_ms = now;
@@ -399,4 +404,5 @@ test {
     _ = @import("centered/centered.zig");
     _ = @import("widgets/disk.zig");
     _ = @import("widgets/battery.zig");
+    _ = @import("widgets/wifi.zig");
 }

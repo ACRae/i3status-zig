@@ -22,6 +22,7 @@ day-to-day loop.
 | M7 | Centered bar item | `.centered = true` allowed on at most one block; rendered at exact horizontal output centre via top-anchored layer-shell surface; clicks/popups work | **done** (live tested) |
 | M8 | Configurable presentation | `.widgets` colors/background, calendar layout + week start, volume sink + geometry; bar colors/metrics read from sway bar config; thresholds centralized | **done** (live tested) |
 | M9 | Battery, disk popup, configurable weather | Battery auto-scan all `type=Battery` devices + worst summary + all-batteries popup with capacity_level fallback; disk block + all-disks usage popup; weather HTTP configured via API/credentials/headers/locations/value_path | **done** (live tested) |
+| M10 | Wi-Fi widget | Native auto-refreshing Wi-Fi list anchored under net block; type-to-filter, inline masked password, async nmcli, xkbcommon keyboard input | **done** (live tested) |
 
 ## M0 — Repo scaffold and handover docs (done)
 
@@ -169,6 +170,17 @@ Deliverables implemented and live-tested:
 * Weather: opt-in block with `api_url` template (`{lat}`, `{lon}`, `{location}`, `{api_key}`),
   `api_key`, `headers`, `locations`, JSON `value_path` and `format`; `curl` fetch with bounded
   timeout; placeholder when unconfigured.
+
+## M10 — Wi-Fi widget (done)
+
+* `src/widgets/wifi.zig`: native layer-shell widget anchored under the net block; nmcli list
+  deduped/sorted, auto rescan (10s) + cached poll (1s), type-to-filter, arrows, Enter/click,
+  inline masked password mode, saved/open/new connections, stays open showing Connected.
+* `src/popup/xkb.zig` + `src/popup/wayland.zig`: xkbcommon keymap parsing and modifier
+  tracking from compositor events for layout-correct text input; `build.zig`/`flake.nix` link
+  `libxkbcommon`.
+* Live config net left click uses `.action = .{ .widget = .wifi }`; `wifi-menu` remains an
+  external script if configured via `.cmd`.
 
 ## M5 — Polish, packaging, release
 

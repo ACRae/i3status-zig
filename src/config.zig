@@ -20,6 +20,7 @@ pub const WidgetKind = enum {
     calendar,
     disk,
     battery,
+    wifi,
 };
 
 pub const Action = union(enum) {
@@ -143,6 +144,17 @@ pub const BatteryConfig = struct {
     value_gap: i32 = 12,
 };
 
+pub const WifiConfig = struct {
+    width: i32 = 560,
+    row_height: i32 = 24,
+    margin: i32 = 10,
+    max_rows: u32 = 12,
+    refresh_interval_ms: u32 = 1000,
+    rescan_interval_ms: u32 = 10000,
+    prompt: []const u8 = "wifi > ",
+    scanning_label: []const u8 = "Scanning for networks…",
+};
+
 pub const WidgetsConfig = struct {
     /// Popup/centered background; null uses the sway bar background from
     /// GET_BAR_CONFIG, falling back to #1e1e2e.
@@ -154,6 +166,7 @@ pub const WidgetsConfig = struct {
     volume: VolumeConfig = .{},
     disk: DiskConfig = .{},
     battery: BatteryConfig = .{},
+    wifi: WifiConfig = .{},
 };
 
 pub const Config = struct {
@@ -184,7 +197,7 @@ pub const default_blocks = [_]BlockConfig{
     .{
         .kind = .net,
         .device = "wlp7s0",
-        .clicks = &.{.{ .button = 1, .cmd = "wifi-menu" }},
+        .clicks = &.{.{ .button = 1, .action = .{ .widget = .wifi } }},
     },
     .{
         .kind = .sound,

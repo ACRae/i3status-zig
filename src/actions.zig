@@ -228,6 +228,7 @@ pub fn dispatch(
                         .volume => .volume,
                         .disk => .disk,
                         .battery => .battery,
+                        .wifi => .wifi,
                     };
                     outcome.popup_request = makePopupRequest(io, gpa, env, cfg, popup_kind, centre);
                 },

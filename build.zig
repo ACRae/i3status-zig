@@ -6,6 +6,7 @@ const pc_packages = [_][]const u8{
     "cairo",
     "gobject-2.0",
     "glib-2.0",
+    "xkbcommon",
 };
 
 const pc_files = [_][]const u8{
@@ -14,6 +15,7 @@ const pc_files = [_][]const u8{
     "cairo.pc",
     "gobject-2.0.pc",
     "glib-2.0.pc",
+    "xkbcommon.pc",
 };
 
 const lib_markers = [_][]const u8{
@@ -22,6 +24,7 @@ const lib_markers = [_][]const u8{
     "libcairo.so.2",
     "libgobject-2.0.so.0",
     "libglib-2.0.so.0",
+    "libxkbcommon.so.0",
 };
 
 const LibDir = struct {
