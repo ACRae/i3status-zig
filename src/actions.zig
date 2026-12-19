@@ -1,14 +1,16 @@
 //! Click dispatch: generic external commands with I3S_* geometry env vars,
-//! built-in layout switching, and built-in calendar toggle/anchoring.
+//! built-in layout switching, and native popup requests (calendar/volume).th
 
 const std = @import("std");
 const Io = std.Io;
 const config = @import("config.zig");
 const protocol = @import("protocol.zig");
 const sway = @import("sway.zig");
+const popup = @import("popup.zig");
 
 pub const Outcome = struct {
     refresh_keyboard: bool = false,
+    popup_request: ?popup.Request = null,
 };
 
 pub fn findClickConfig(cfg: *const config.Config, event: protocol.ClickEvent) ?*const config.BlockConfig {
@@ -85,24 +87,13 @@ fn spawnExternalCommand(io: Io, env_map: *const std.process.Environ.Map, command
     });
 }
 
-const CalendarCtx = struct {
-    io: Io,
-    gpa: std.mem.Allocator,
-    socket_path: []const u8,
-    bar_height: i32,
-    bar_gap: i32,
-    popup_margin: i32,
-    edge_padding: i32,
-    has_geometry: bool,
-    center_local: f64,
-    free_socket: bool = false,
-};
-
 pub const Position = struct {
     x: i32,
     y: i32,
 };
 
+/// Computes an absolute top-left position anchored under a clicked block (or
+/// right-aligned when there is no click geometry), clamped to the output.
 pub fn calendarPosition(
     center_local: ?f64,
     output: sway.Rect,
@@ -130,112 +121,60 @@ pub fn calendarPosition(
     return .{ .x = x, .y = y };
 }
 
-fn spawnGsimp(io: Io) !void {
-    try spawnDetached(io, .{
-        .argv = &.{"gsimplecal"},
-        .stdin = .ignore,
-        .stdout = .ignore,
-        .stderr = .ignore,
-    });
-}
-
-fn windowExists(gpa: std.mem.Allocator, io: Io, socket_path: []const u8) bool {
-    const tree = sway.getTree(gpa, io, socket_path) catch return false;
-    defer gpa.free(tree);
+fn focusedOutput(io: Io, gpa: std.mem.Allocator, env: *const std.process.Environ.Map) ?sway.Rect {
+    const sock = env.get("SWAYSOCK") orelse return null;
+    const outputs = sway.getOutputs(gpa, io, sock) catch return null;
+    defer gpa.free(outputs);
     var arena_inst = std.heap.ArenaAllocator.init(gpa);
     defer arena_inst.deinit();
-    const found = sway.findWindowSize(arena_inst.allocator(), tree, "gsimplecal") catch null;
-    return found != null;
+    return sway.focusedOutputRect(arena_inst.allocator(), outputs) catch null;
 }
 
-fn runCalendar(ctx: CalendarCtx) !void {
-    // If the popup is already open, re-running gsimplecal toggles it closed.
-    if (windowExists(ctx.gpa, ctx.io, ctx.socket_path)) {
-        try spawnGsimp(ctx.io);
-        return;
-    }
-
-    try spawnGsimp(ctx.io);
-
-    var size: ?sway.WindowSize = null;
-    var attempts: usize = 0;
-    while (attempts < 50) : (attempts += 1) {
-        try ctx.io.sleep(.fromMilliseconds(20), .awake);
-        const tree = sway.getTree(ctx.gpa, ctx.io, ctx.socket_path) catch continue;
-        defer ctx.gpa.free(tree);
-        var arena_inst = std.heap.ArenaAllocator.init(ctx.gpa);
-        defer arena_inst.deinit();
-        if (sway.findWindowSize(arena_inst.allocator(), tree, "gsimplecal") catch null) |found| {
-            size = found;
-            break;
-        }
-    }
-    const window = size orelse return;
-
-    const outputs = try sway.getOutputs(ctx.gpa, ctx.io, ctx.socket_path);
-    defer ctx.gpa.free(outputs);
-    var arena_inst = std.heap.ArenaAllocator.init(ctx.gpa);
-    defer arena_inst.deinit();
-    const output = (try sway.focusedOutputRect(arena_inst.allocator(), outputs)) orelse return;
-
+fn makePopupRequest(
+    io: Io,
+    gpa: std.mem.Allocator,
+    env: *const std.process.Environ.Map,
+    cfg: *const config.Config,
+    kind: popup.Kind,
+    center_local: ?f64,
+) ?popup.Request {
+    const output = focusedOutput(io, gpa, env) orelse return null;
+    const w: i32 = switch (kind) {
+        .calendar => popup.calendar_width,
+        .volume => popup.volume_width,
+    };
+    const h: i32 = switch (kind) {
+        .calendar => popup.calendar_height,
+        .volume => popup.volume_height,
+    };
     const pos = calendarPosition(
-        if (ctx.has_geometry) ctx.center_local else null,
+        center_local,
         output,
-        window.width,
-        window.height,
-        ctx.bar_height,
-        ctx.bar_gap,
-        ctx.edge_padding,
-        ctx.popup_margin,
+        w,
+        h,
+        cfg.bar_height,
+        cfg.bar_gap,
+        cfg.edge_padding,
+        cfg.popup_margin,
     );
-    var cmd_buf: [256]u8 = undefined;
-    const cmd = std.mem.print(&cmd_buf, "[app_id=\"gsimplecal\"] move absolute position {d} {d}", .{ pos.x, pos.y }) catch return;
-    try sway.runCommand(ctx.gpa, ctx.io, ctx.socket_path, cmd);
+    return .{
+        .kind = kind,
+        .x = pos.x - output.x,
+        .y = pos.y - output.y,
+        .width = w,
+        .height = h,
+    };
 }
 
-fn calendarThread(ctx: CalendarCtx) void {
-    defer if (ctx.free_socket) ctx.gpa.free(ctx.socket_path);
-    runCalendar(ctx) catch {};
-}
-
-/// One-shot calendar toggle/anchor for keybinds. Without click geometry it uses
-/// the right-aligned fallback.
-pub fn runCalendarOnce(io: Io, gpa: std.mem.Allocator, env: *const std.process.Environ.Map, cfg: *const config.Config) void {
-    const sock = env.get("SWAYSOCK") orelse return;
-    const ctx: CalendarCtx = .{
-        .io = io,
-        .gpa = gpa,
-        .socket_path = sock,
-        .bar_height = cfg.bar_height,
-        .bar_gap = cfg.bar_gap,
-        .popup_margin = cfg.popup_margin,
-        .edge_padding = cfg.edge_padding,
-        .has_geometry = false,
-        .center_local = 0,
-    };
-    runCalendar(ctx) catch {};
-}
-
-fn startCalendar(io: Io, gpa: std.mem.Allocator, env: *const std.process.Environ.Map, cfg: *const config.Config, event: protocol.ClickEvent) void {
-    const sock = env.get("SWAYSOCK") orelse return;
-    const sock_copy = gpa.dupe(u8, sock) catch return;
-    const ctx: CalendarCtx = .{
-        .io = io,
-        .gpa = gpa,
-        .socket_path = sock_copy,
-        .bar_height = cfg.bar_height,
-        .bar_gap = cfg.bar_gap,
-        .popup_margin = cfg.popup_margin,
-        .edge_padding = cfg.edge_padding,
-        .has_geometry = event.width > 0,
-        .center_local = event.centerX(),
-        .free_socket = true,
-    };
-    const thread = std.Thread.spawn(.{}, calendarThread, .{ctx}) catch {
-        gpa.free(sock_copy);
-        return;
-    };
-    thread.detach();
+/// Fallback popup request (no click geometry; right-aligned) for `--calendar`.
+pub fn fallbackPopupRequest(
+    io: Io,
+    gpa: std.mem.Allocator,
+    env: *const std.process.Environ.Map,
+    cfg: *const config.Config,
+    kind: popup.Kind,
+) ?popup.Request {
+    return makePopupRequest(io, gpa, env, cfg, kind, null);
 }
 
 pub fn dispatch(
@@ -248,7 +187,8 @@ pub fn dispatch(
     var outcome: Outcome = .{};
     const block = findClickConfig(cfg, event) orelse return outcome;
     for (block.clicks) |click| {
-        if (click.button != 0 and click.button != @as(u8, @intCast(@max(0, @min(255, event.button))))) continue;
+        const event_button: u8 = @intCast(@max(0, @min(255, event.button)));
+        if (click.button != 0 and click.button != event_button) continue;
 
         if (click.action) |action| {
             switch (action) {
@@ -258,7 +198,14 @@ pub fn dispatch(
                     }
                     outcome.refresh_keyboard = true;
                 },
-                .calendar => startCalendar(io, gpa, env, cfg, event),
+                .calendar => {
+                    const centre: ?f64 = if (event.width > 0) event.centerX() else null;
+                    outcome.popup_request = makePopupRequest(io, gpa, env, cfg, .calendar, centre);
+                },
+                .volume => {
+                    const centre: ?f64 = if (event.width > 0) event.centerX() else null;
+                    outcome.popup_request = makePopupRequest(io, gpa, env, cfg, .volume, centre);
+                },
             }
         } else if (click.cmd) |cmd| {
             var action_env = buildActionEnv(gpa, env, event) catch continue;
@@ -306,10 +253,9 @@ test "action env exposes I3S geometry variables" {
     try std.testing.expectEqualStrings("1", env.get("I3S_SCALE").?);
 }
 
-test "calendar position centres under click, clamps and falls back" {
+test "popup position centres under click, clamps and falls back" {
     const output: sway.Rect = .{ .x = 0, .y = 0, .width = 1920, .height = 1080 };
     const pos = calendarPosition(1800, output, 300, 250, 25, 4, 8, 4);
-    // 1800 - 150 = 1650, clamped to 1920 - 300 - 4 = 1616
     try std.testing.expectEqual(@as(i32, 1616), pos.x);
     try std.testing.expectEqual(@as(i32, 29), pos.y);
 
@@ -328,11 +274,17 @@ test "calendar position centres under click, clamps and falls back" {
     try std.testing.expectEqual(@as(i32, 129), pos4.y);
 }
 
-test "click matching by block name and button" {
+test "default clicks map time to calendar, sound left to volume, right to pavucontrol" {
     const cfg: config.Config = .{};
-    const event: protocol.ClickEvent = .{ .name = "time", .button = 1 };
-    const block = findClickConfig(&cfg, event).?;
-    try std.testing.expectEqual(config.Kind.time, block.kind);
-    try std.testing.expectEqual(config.ActionKind.calendar, block.clicks[0].action.?);
+    const time_block = findClickConfig(&cfg, .{ .name = "time", .button = 1 }).?;
+    try std.testing.expectEqual(config.Kind.time, time_block.kind);
+    try std.testing.expectEqual(config.ActionKind.calendar, time_block.clicks[0].action.?);
+
+    const sound_block = findClickConfig(&cfg, .{ .name = "sound", .button = 1 }).?;
+    try std.testing.expectEqual(config.Kind.sound, sound_block.kind);
+    try std.testing.expectEqual(@as(usize, 2), sound_block.clicks.len);
+    try std.testing.expectEqual(config.ActionKind.volume, sound_block.clicks[0].action.?);
+    try std.testing.expectEqualStrings("pavucontrol", sound_block.clicks[1].cmd.?);
+
     try std.testing.expect(findClickConfig(&cfg, .{ .name = "missing", .button = 1 }) == null);
 }

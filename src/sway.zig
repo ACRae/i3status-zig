@@ -314,11 +314,6 @@ pub const Rect = struct {
     height: i32 = 0,
 };
 
-pub const WindowSize = struct {
-    width: i32,
-    height: i32,
-};
-
 fn intField(obj: std.json.ObjectMap, name: []const u8) ?i32 {
     const v = obj.get(name) orelse return null;
     return switch (v) {
@@ -353,35 +348,6 @@ pub fn focusedOutputRect(allocator: std.mem.Allocator, json: []const u8) !?Rect 
         return parseRect(rect_value);
     }
     return null;
-}
-
-fn findWindowInValue(value: std.json.Value, app_id: []const u8) ?WindowSize {
-    if (value != .object) return null;
-    const obj = value.object;
-    if (obj.get("app_id")) |app| {
-        if (app == .string and std.mem.eql(u8, app.string, app_id)) {
-            if (obj.get("rect")) |rect_value| {
-                if (parseRect(rect_value)) |rect| {
-                    return .{ .width = rect.width, .height = rect.height };
-                }
-            }
-        }
-    }
-    for ([_][]const u8{ "nodes", "floating_nodes" }) |field| {
-        const children = obj.get(field) orelse continue;
-        if (children != .array) continue;
-        for (children.array.items) |child| {
-            if (findWindowInValue(child, app_id)) |found| return found;
-        }
-    }
-    return null;
-}
-
-/// Finds the first container with the given app_id in GET_TREE JSON.
-pub fn findWindowSize(allocator: std.mem.Allocator, json: []const u8, app_id: []const u8) !?WindowSize {
-    var parsed = try std.json.parseFromSlice(std.json.Value, allocator, json, .{});
-    defer parsed.deinit();
-    return findWindowInValue(parsed.value, app_id);
 }
 
 // --- tests ------------------------------------------------------------------------
@@ -505,7 +471,7 @@ test "xkb_layout parsing ignores other lines and trims" {
     try std.testing.expectEqualStrings("us", codes[1]);
 }
 
-test "focused output and gsimplecal window lookup" {
+test "focused output lookup" {
     const gpa = std.testing.allocator;
     var arena_inst = std.heap.ArenaAllocator.init(gpa);
     defer arena_inst.deinit();
@@ -517,15 +483,4 @@ test "focused output and gsimplecal window lookup" {
     const rect = (try focusedOutputRect(arena_inst.allocator(), outputs)).?;
     try std.testing.expectEqual(@as(i32, 2560), rect.width);
     try std.testing.expectEqual(@as(i32, 1440), rect.height);
-
-    const tree =
-        \\{"type":"root","nodes":[{"type":"workspace","floating_nodes":[
-        \\ {"app_id":"foot","rect":{"width":800,"height":600}},
-        \\ {"app_id":"gsimplecal","rect":{"width":360,"height":280}}
-        \\]}]}
-    ;
-    const size = (try findWindowSize(arena_inst.allocator(), tree, "gsimplecal")).?;
-    try std.testing.expectEqual(@as(i32, 360), size.width);
-    try std.testing.expectEqual(@as(i32, 280), size.height);
-    try std.testing.expect((try findWindowSize(arena_inst.allocator(), tree, "missing")) == null);
 }

@@ -124,23 +124,29 @@ If `click_events` is true, swaybar writes to the status command's stdin:
 * `RUN_COMMAND` with `[app_id="gsimplecal"] move absolute position X Y` moves a floating
   window (works in sway 1.12; used by `~/.local/bin/calendar`).
 
-## Calendar anchoring recipe (current `~/.local/bin/calendar`)
+## Native popup widgets (M6)
 
-1. Toggle: if `gsimplecal` already running (`pgrep -x gsimplecal`), call it again (single
-   instance toggles/closes); `close_on_unfocus = 1` closes it on focus loss.
-2. Wait for its window in `GET_TREE` (app_id `gsimplecal`) to get `rect.width/height`.
-3. Get the output rect: `GET_OUTPUTS` focused output `(ox, oy, ow)` (single monitor now;
-   multi-monitor needs the clicked output's origin — see handover question 7).
-4. Horizontal: if click geometry is available, centre = `x - relative_x + width/2` (output-local);
-   `x = ox + centre - window_w/2`. Clamp to `[ox+4, ox+ow-window_w-4]`.
-   Fallback (keybinding): right-align `ox + ow - window_w - 8`.
-5. Vertical: `y = oy + bar_height(25) + 4`.
-6. `swaymsg "[app_id=\"gsimplecal\"] move absolute position x y"`.
-7. gsimplecal config: `close_on_unfocus = 1`, `mainwindow_position = mouse`; sway config:
-   `for_window [app_id="gsimplecal"] floating enable, border none`.
+i3status-zig no longer uses `gsimplecal`. Both popups are native Wayland layer-shell
+surfaces created directly by the status generator over `$WAYLAND_DISPLAY`:
 
-With native click geometry, steps 1–6 become built-in (no proxy, no `calendar-geom` file); the
-existing shell script can remain as a fallback/keybind helper.
+* Raw Wayland subset: wl_display (sync/get_registry), wl_registry.bind, wl_compositor,
+  wl_shm (memfd + SCM_RIGHTS fd via sendmsg), wl_seat pointer/keyboard,
+  zwlr_layer_shell_v1 (`overlay` layer, anchor top|left, margins = output-local x/y,
+  keyboard interactivity exclusive). Surface buffers are XRGB8888 wl_shm buffers.
+* Placement: same click-geometry math centred under the clicked block, clamped to the
+  focused output with `popup_margin`; `y = output.y + bar_height + gap`. Margins sent to
+  layer-shell are output-local (absolute position minus focused output origin).
+* Rendering: hard-edged rectangles only (no rounded corners/curves) with an embedded
+  antialiased 9x18 bitmap font (JetBrains Mono Nerd Font 12px, SIL OFL 1.1).
+* Volume controller: vertical slim 4px rail with a rectangular knob; click/drag maps y to
+  0..100% and runs `wpctl set-volume @DEFAULT_AUDIO_SINK@ N%`, unmuting if needed; bar
+  sound block refreshes immediately. Sound left-click opens it; sound right-click runs
+  `pavucontrol`.
+* Calendar: Monday-start month grid, today highlight, `<`/`>` square buttons, title click
+  resets to today; Esc, click-outside (keyboard leave), layer closed, or toggling the time
+  block closes it. `i3status-zig --calendar` opens it standalone right-aligned for keybinds.
+* Verified on sway 1.12: `RUN_COMMAND` payload is the raw command string (not JSON-quoted)
+  and replies are JSON like `[ { "success": true } ]`; JSON-quoted payloads are rejected.
 
 ## Current bar and block configuration (for parity)
 
@@ -165,13 +171,9 @@ existing shell script can remain as a fallback/keybind helper.
   `I3S_CENTER_X = x - relative_x + width/2`).
 * Built-in `.layout_next` runs `RUN_COMMAND input type:keyboard xkb_switch_layout next` over
   sway IPC.
-* Built-in `.calendar` runs in a detached worker thread: checks `GET_TREE` for
-  `app_id=gsimplecal` (running `gsimplecal` again toggles it closed when open), otherwise
-  starts it, polls `GET_TREE` up to ~1 s for its rect, reads the focused output from
-  `GET_OUTPUTS`, computes the clamped position (`x = output.x + centre - window_w/2` clamped
-  to `[output.x+margin, output.x+width-window_w-margin]`, `y = output.y + bar_height + gap`)
-  and issues `RUN_COMMAND [app_id="gsimplecal"] move absolute position X Y`. Without click
-  geometry (`i3status-zig --calendar` keybind path) it falls back to right alignment:
+* Built-in `.calendar` and `.volume` open native layer-shell popups in-process; see
+  "Native popup widgets" above. Without click geometry (`i3status-zig --calendar` keybind
+  path) placement falls back to right alignment:
   `output.x + output.width - window_w - edge_padding`.
 
 ## Zig 0.17 notes

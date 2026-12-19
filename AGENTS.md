@@ -26,19 +26,19 @@ The North Star:
 * **Works out of the box on NixOS + sway**: same look as the current Catppuccin Mocha bar.
 
 Non-goals for v1: an exact centre-of-bar clock (impossible from a status command — swaybar
-right-aligns the whole status line), an in-process Wayland calendar/popup window (the calendar
-stays gsimplecal, anchored using native click geometry), general-purpose bar/tray features,
-tooltips/menus, non-Linux targets, X11/i3 support.
+right-aligns the whole status line), general-purpose bar/tray features, tooltips/menus,
+non-Linux targets, X11/i3 support. Native Wayland popup widgets (calendar and volume
+controller) are implemented directly over layer-shell/wl_shm with no C dependencies.
 
 ## Read first
 
 * `doc/handover.md` — what the previous i3status-rust setup did, the five gap requests, current
-  scripts and what replaces them, open questions to debate.
+  scripts and what replaces them, settled decisions and implementation notes.
 * `doc/plan.md` — goals, environment survey, decisions, architecture, data flow.
 * `doc/milestones.md` — roadmap M0–M5, deliverables and acceptance checks. **Current state:
   M0–M4 done, M5 next.**
 * `doc/protocols.md` — verified swaybar 1.12 i3bar protocol facts (header, streaming arrays,
-  blocks, `min_width`/`align`, click events), sway IPC notes, gsimplecal anchoring recipe.
+  blocks, `min_width`/`align`, click events), sway IPC notes, native popup widget notes.
 * `doc/zig-0.17.md` — verified Zig 0.17 patterns, traps, build conventions, references
   (shared with the zingthingtray project; verified on the same machine).
 
@@ -50,7 +50,10 @@ src/config.zig      ZON configuration parsing, defaults, theme/icons
 src/protocol.zig    i3bar header/array framing, block JSON, click-event parsing
 src/blocks.zig      cpu, memory, net, sound, keyboard layout, time, battery, disk, weather
 src/sway.zig        direct sway IPC client (SWAYSOCK): inputs, subscribe input, outputs/tree, commands
-src/actions.zig     click dispatch: I3S_* env commands, layout switch, calendar anchoring
+src/actions.zig     click dispatch: I3S_* env commands, layout switch, popup requests
+src/wayland.zig     minimal raw Wayland client (wl_shm, layer-shell, seat/pointer/keyboard)
+src/popup.zig       native calendar + vertical volume widget rendering and hit-testing
+src/font_data.zig   embedded antialiased bitmap glyphs (JetBrains Mono, OFL 1.1)
 build.zig(+.zon)    build; `zig build test` runs unit tests
 flake.nix           package (zigStdenv + zig.hook, ReleaseSafe) and dev shell
 tools/zig_probe.zig hermetic Zig 0.17 API probe (`zig test tools/zig_probe.zig`)
@@ -144,9 +147,10 @@ Full details and snippets: `doc/zig-0.17.md`. Highlights:
 * **swaybar right-aligns the whole status line** (status blocks are rendered right-to-left from
   the right edge of the output, to the left of the tray). There is no per-block position; a
   truly centred clock is impossible from a status command — do not promise it.
-* The i3bar protocol has **no popup mechanism**. The calendar stays `gsimplecal`; the status
-  generator provides click geometry and anchors it via sway IPC (`move absolute position`).
-  Own Wayland popup rendering is out of scope for the status generator.
+* The i3bar protocol has **no popup mechanism**. i3status-zig renders its own native
+  layer-shell popups (calendar and volume widget) over a raw Wayland client with wl_shm:
+  hard-edged rectangles and an embedded antialiased bitmap font, no GTK/gsimplecal/C deps.
+  Popup placement uses the click geometry + focused output from sway IPC.
 * Keyboard layout: `swaymsg -t get_inputs` exposes `xkb_layout_names` (display names, e.g.
   `"Portuguese"`, `"English (US)"`) and `xkb_active_layout_index`/`xkb_active_layout_name`;
   the short codes (`pt`, `us`) come from the sway config `xkb_layout "pt,us"` line. Subscribe
@@ -189,11 +193,11 @@ Full details and snippets: `doc/zig-0.17.md`. Highlights:
 
 M0–M4 are implemented and live-tested in the running swaybar: protocol loop, keyboard layout
 over sway IPC (click switches PT/US live), core blocks with theme parity, fixed-width split
-icon/value slots, click geometry with `I3S_*` env, built-in layout/calendar actions
-(click opens gsimplecal anchored under the time block; second click closes it), and
-`--calendar` fallback. The live sway config now runs `i3status-zig` directly; old helper
-scripts remain on disk but are unreferenced. Weather is a placeholder and battery/disk are
-disabled by default until configured. Next is **M5 — polish, packaging and release**:
-`--log-level`, richer config validation diagnostics, final docs/README pass, `nix build .`,
-version sync/tag, and cleanup of old helper scripts/config references. See
-`doc/milestones.md` and `doc/plan.md` (D4–D14).
+icon/value slots, click geometry with `I3S_*` env, built-in actions (native layer-shell calendar popup on time click, native vertical volume
+widget on sound left-click, `pavucontrol` on sound right-click), embedded antialiased bitmap
+font, and `--calendar` fallback standalone popup. The live sway config runs `i3status-zig`
+directly; old helper scripts remain on disk but are unreferenced. Weather is a placeholder and
+battery/disk are disabled by default until configured. Next is **M5 — polish, packaging and
+release**: `--log-level`, richer config validation diagnostics, final docs/README pass,
+`nix build .`, version sync/tag, and cleanup of old helper scripts/config references. See
+`doc/milestones.md` and `doc/plan.md` (D4–D15).

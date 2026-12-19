@@ -17,9 +17,9 @@ status line) and is out of scope.
 
 ## Status
 
-M0–M4 are implemented and live-tested in swaybar (i3bar protocol loop, keyboard layout over
-sway IPC, core/battery/disk/weather blocks, fixed widths, click actions, calendar anchoring).
-M5 (polish, packaging, helper-script cleanup and release) is next. See [doc/plan.md](doc/plan.md),
+M0–M4 are implemented and live-tested in swaybar, plus native layer-shell popup widgets:
+an antialiased-font calendar and a vertical hard-edged volume controller (no gsimplecal/GTK
+dependency). M5 (polish, packaging, helper-script cleanup and release) is next. See [doc/plan.md](doc/plan.md),
 [doc/milestones.md](doc/milestones.md), [doc/protocols.md](doc/protocols.md) and the
 [handover notes](doc/handover.md).
 
@@ -50,8 +50,7 @@ i3status-zig [--config PATH] [--version] [--help] [--calendar]
 The status command is `i3status-zig` directly (swaybar writes click events to its stdin and
 reads the i3bar JSON protocol from stdout). Without `--config` it reads
 `$XDG_CONFIG_HOME/i3status-zig/config.zon` (or `~/.config/i3status-zig/config.zon`) if
-present and otherwise uses built-in defaults matching the current bar. `--calendar` toggles
-and anchors `gsimplecal` using the right-aligned fallback position (for a sway keybind).
+present and otherwise uses built-in defaults matching the current bar. `--calendar` opens the native calendar popup with the right-aligned fallback position (for a sway keybind).
 
 ## Blocks
 
@@ -104,7 +103,10 @@ All fields are optional; missing fields use the defaults below.
         },
         .{
             .kind = .sound,
-            .clicks = .{ .{ .button = 1, .cmd = "pavucontrol" } },
+            .clicks = .{
+                .{ .button = 1, .action = .volume },
+                .{ .button = 3, .cmd = "pavucontrol" },
+            },
         },
         .{
             .kind = .keyboard,
@@ -129,8 +131,10 @@ Per-block fields: `kind`, `name`, `instance`, `interval_ms`, `icon`, `icon_width
 `mount`, `battery`, `lat`, `lon`, `placeholder`, and `clicks`.
 
 Click actions: each click entry has `button` (1 left, 2 middle, 3 right), and either `cmd`
-(run via `/bin/sh -c` with the geometry env vars below) or `action` (`.calendar` or
-`.layout_next`). External commands are spawned detached and reaped off the output loop.
+(run via `/bin/sh -c` with the geometry env vars below) or `action` (`.calendar`, `.volume`
+or `.layout_next`). External commands are spawned detached and reaped off the output loop.
+Default mapping: time left-click opens the native calendar, sound left-click opens the native
+volume widget, sound right-click opens `pavucontrol`, keyboard left-click switches layout.
 
 ### Click environment variables
 
@@ -140,14 +144,25 @@ External click commands receive the parent environment plus:
 `I3S_RELATIVE_X`, `I3S_RELATIVE_Y`, `I3S_WIDTH`, `I3S_HEIGHT`, `I3S_SCALE`,
 `I3S_CENTER_X` (pixel values rounded to integers; `I3S_CENTER_X = x - relative_x + width/2`).
 
-### Calendar
+### Native popup widgets
 
-The built-in `.calendar` action keeps `gsimplecal`: it toggles it (running `gsimplecal`
-again closes it), waits for its window in sway's tree for its size, and anchors it centred
-under the clicked `time` block (`y = output.y + bar_height + gap`) clamped to the focused
-output with `popup_margin`. Multi-output anchoring uses the focused output origin (click
-events carry output-local coordinates and no output id); this single-output limitation is
-known for v1. `close_on_unfocus = 1` in `~/.config/gsimplecal/config` handles outside clicks.
+The `.calendar` and `.volume` actions open hard-edged (square, no curves) Wayland
+layer-shell surfaces directly from i3status-zig, using a minimal raw Wayland client
+(`wl_shm`, `wl_compositor`, `wl_seat`, `zwlr_layer_shell_v1`) with no GTK/gsimplecal/C
+dependencies. Text uses embedded antialiased bitmap glyphs rasterized from JetBrains Mono
+Nerd Font (SIL OFL 1.1), matching the bar font.
+
+* **Calendar** (time left-click, or `i3status-zig --calendar` for a right-aligned keybind
+  fallback): month grid, yesterday/today highlight, square `<`/`>` month buttons, title
+  click resets to today, Esc or clicking outside closes it. Week starts Monday.
+* **Volume** (sound left-click): vertical slim rail with a rectangular handler/knob;
+  click/drag sets the default PipeWire sink volume via `wpctl set-volume`, updates the bar
+  immediately, and unmutes when dragged. Esc or clicking outside closes it. Sound right-click
+  still runs `pavucontrol`.
+
+Popup placement is centred under the clicked block and clamped to the focused output; click
+events carry output-local coordinates and no output id, so multi-output anchoring uses the
+focused output origin (single-output limitation for v1).
 
 ## License
 

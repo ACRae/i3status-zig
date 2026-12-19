@@ -18,6 +18,9 @@ built to fix the gaps i3status-rust never solved natively.
 5. Feature parity for the current bar blocks (cpu, memory, net, sound, keyboard layout,
    time) plus battery, disk and weather blocks, Catppuccin Mocha theme, Nerd Font `awesome4`
    icons, click actions (btop, pavucontrol, wifi-menu, keyboard layout switch, calendar).
+8. Native hard-edged Wayland popup widgets with no C dependencies: calendar (replaces
+   gsimplecal) and a vertical volume controller (left click on sound; right click still opens
+   pavucontrol), with embedded antialiased bitmap font glyphs.
 6. Pure Zig, no C dependencies, no `jq`/`swaymsg` subprocess on the hot path where direct
    `/proc`/sysfs/sway-IPC reads are available; fast Debug builds.
 7. Works out of the box on NixOS + sway; same bar look as today.
@@ -26,9 +29,8 @@ built to fix the gaps i3status-rust never solved natively.
 
 * An exact centre-of-bar clock: impossible from a status command — swaybar right-aligns the
   whole status line and the i3bar protocol has no block positioning. Dropped at user request.
-* An in-process Wayland calendar/popup window: the i3bar protocol has no popup concept. The
-  calendar stays `gsimplecal`, anchored by the status generator's click geometry + sway IPC
-  (own popup rendering would be a separate Wayland-client project).
+* General-purpose GUI toolkit/widget framework: the native layer-shell popups are deliberately
+  minimal hard-edged widgets for calendar and volume only (no GTK/libadwaita).
 * A general-purpose bar/tray framework, plugin system, menus/tooltips (not in the i3bar
   protocol/swaybar), X11/i3 support, non-Linux platforms, themes/asset files.
 * Blocks beyond the agreed v1 set: cpu, memory, net, sound, keyboard layout, time, battery,
@@ -42,7 +44,7 @@ built to fix the gaps i3status-rust never solved natively.
 | Current status command | `i3status-rs-proxy ~/.config/i3status-rust/config.toml` (i3status-rs 0.40.1, theme `ctp-mocha`, icons `awesome4`). | Replace proxy + i3status-rs with `i3status-zig` directly; no wrapper. |
 | Current blocks | cpu (20/60/90 thresholds; click `foot -e btop`), memory, net (`device="wlp7s0"`, format icon+SSID; click `wifi-menu`), sound (click `pavucontrol`), custom persistent `sway-kb-label` (click `swaymsg input type:keyboard xkb_switch_layout next`), time (5 s, format `%a %d/%m %R`, click `calendar`). Theme overrides: no separator, transparent idle bg, state backgrounds on info/good/warning/critical. | v1 block list: cpu, memory, net, sound, keyboard layout, time, battery, disk, weather. Preserve formats/colors/icons/actions for existing blocks. |
 | Keyboard layout | Sway config has `xkb_layout "pt,us"`; `swaymsg -t get_inputs` exposes `xkb_layout_names: ["Portuguese","English (US)"]` + `xkb_active_layout_index`; `sway-kb-label` maps index to code from the config line and subscribes to `input` events via `swaymsg -m -t subscribe '["input"]'`. | Built-in block reads `xkb_layout` codes from sway config (or a mapping fallback), gets active index via sway IPC, subscribes to `input` events; no persistent sh script. |
-| Calendar | `gsimplecal` native Wayland xdg_shell window, `close_on_unfocus = 1`, `mainwindow_position = mouse`; floating via sway `for_window`; `calendar` script uses geometry from `calendar-geom` (written by proxy from click event) and sway IPC (`get_tree`, `get_outputs`, `move absolute position`). | Keep gsimplecal; native click geometry gives centre directly; sway IPC positions it. Toggle via existing single-instance behaviour (`pgrep` or `SIGUSR1`? verify) and close_on_unfocus. |
+| Calendar / popups | Previously external `gsimplecal` positioned by a shell script; now i3status-zig renders native Wayland layer-shell popups directly with wl_shm and hard-edged rectangles. Click geometry + focused output from sway IPC provide placement. | Replace gsimplecal with a native calendar widget and add a vertical volume widget (left click on sound); right click sound still opens pavucontrol. |
 | Helper scripts | `i3status-rs-proxy`, `calendar`, `sway-kb-label`, `wifi-menu`, `power-menu`, `swaylock-blur`, `vivaldi`. | Proxy is removed; `sway-kb-label` absorbed; `calendar` logic moves into i3status-zig (or stays as a command receiving geometry); `wifi-menu` reused unchanged; others unrelated. |
 | Toolchain | Zig 0.17.1 (nixpkgs matches), NixOS classic `/etc/nixos` with flakes enabled, no home-manager; `graphical-session.target` active. | Same Zig 0.17 discipline as zingthingtray; `zig build` Debug loop; `nix build` release checkpoint only. |
 | Environment | `pactl`/`wpctl`? `nmcli`, `swaymsg`, `jq`, `foot`, `pavucontrol`, `gsimplecal`, `foot` on PATH (sway session PATH includes `/run/current-system/sw/bin`, user profiles, flatpak exports). | Decide per-block data sources (see open questions). |
@@ -55,7 +57,7 @@ From the i3status-rust gap review (see `doc/handover.md` for the full table):
 |---|---|---|---|
 | 1 | Fixed-width blocks (no layout shift) | **Yes** | Emit `min_width` (px) + `align` per block. swaybar width = `max(text_width, min_width)`; align positions text inside; click hotspot covers the block. Design widths per block and handle icon-width variation (e.g. muted icon) explicitly. |
 | 2 | Click geometry for anchored popups | **Yes** | Parse swaybar click event JSON (`x`, `y`, `relative_x`, `relative_y`, `width`, `height`, `button`, `event`, `scale`); block needs `name`. Pass to actions via env vars / built-in calendar action. |
-| 3 | Native calendar / popup | **Geometry native; popup external** | i3bar has no popup mechanism. Keep gsimplecal; i3status-zig toggles/anchors it using the click geometry + sway IPC. In-process Wayland popup is out of scope. |
+| 3 | Native calendar / popup | **Yes (native layer-shell)** | i3bar has no popup mechanism, so i3status-zig speaks raw Wayland (wl_shm + zwlr_layer_shell_v1) to render hard-edged calendar/volume popups itself. No gsimplecal/GTK/C deps. |
 | 4 | Clock centred in bar | **No — swaybar limitation** | swaybar right-aligns the entire status group; protocol has no position. Dropped. |
 | 5 | Auto short keyboard-layout codes | **Yes** | Sway IPC + `xkb_layout` codes from config; subscribe to `input` events; no mapping table for the normal case. |
 
@@ -69,7 +71,7 @@ From the i3status-rust gap review (see `doc/handover.md` for the full table):
 | D4 | Configuration format: ZON (`std.zon.parse`, comments allowed, no dependencies). | JSON; small custom format; keep TOML (no std parser). | Native Zig, typed config via `std.zon.parse`, no deps. |
 | D5 | Fixed widths: per-block `min_width` in pixels + `align` (configurable); defaults calibrated to the current bar font/bar; no font measurement in-process (swaybar measures text; status generator cannot read pango metrics without C deps). Varying-width icons (e.g. muted) are handled by splitting the icon and value into adjacent fixed-width sub-blocks with `separator=false`, `separator_block_width=0` (same block `name`/action so clicks work on both). | Character-cell widths; font measurement via pango/fontconfig (C deps); single block per item with padding tricks. | swaybar's min_width is pixels; split slots keep the value column fixed regardless of icon width. |
 | D6 | Click actions: generic external command configured per block/button, spawned with geometry environment variables (`I3S_*` contract); built-in actions where useful (calendar toggle/anchor, layout switch). | Fork per click via shell; only hardcoded actions. | Reuses existing scripts (btop, pavucontrol, wifi-menu) while keeping native features native. |
-| D7 | Calendar popup: keep `gsimplecal`; toggle (single instance / `pgrep`) and position via sway IPC `move absolute position` using click geometry + output rect; `close_on_unfocus` handles outside click. Multi-output anchoring uses the focused output for the origin; the single-output limitation is documented for v1. | Own Wayland calendar window (out of scope); `fuzzel --dmenu` calendar (not calendar view); refuse anchoring on multi-output. | Reuses proven popup; removes only the proxy/geom file; click events carry no output id. |
+| D7 | Popup widgets: native Wayland layer-shell surfaces (overlay layer, XRGB8888 wl_shm buffers) rendered by i3status-zig with hard-edged rectangles and embedded antialiased bitmap font glyphs. Calendar replaces gsimplecal; sound left click opens a vertical slim-rail volume widget, right click keeps pavucontrol. Esc/click-outside/toggle closes. Placement centers under the clicked block clamped to the focused output; single-output limitation documented for v1. | gsimplecal/GTK/gtk-layer-shell (C deps); external helper process. | Native, pure Zig, no C deps; matches bar theme/font and hard-edge look; no external popup process. |
 | D8 | Keyboard layout: sway IPC client (raw protocol on `$SWAYSOCK`, `GET_INPUTS`, `SUBSCRIBE ["input"]`, `RUN_COMMAND`); codes come from `xkb_layout` in sway config, with a small fallback mapping from `xkb_layout_names` for unusual configs. | `swaymsg` + `jq` subprocesses; i3status-rust-style mapping table. | No subprocess/jq; auto-derived codes; matches `sway-kb-label` behaviour but built-in. |
 | D9 | Theme/icons: string glyphs (Nerd Font `awesome4` codepoints) configured per block; Catppuccin Mocha palette defaults; state colors background info/good/warning/critical + foreground `#1e1e2e`. | Image assets, icon-theme lookup. | swaybar text blocks are Pango text; no assets; mirrors current look. |
 | D10 | Nix: flake package + dev shell scaffolded; no NixOS/home-manager module until needed (status_command runs from sway config with session PATH, not systemd). | Home-manager module now. | Keep initial package simple; add module later if asked. |
@@ -77,6 +79,7 @@ From the i3status-rust gap review (see `doc/handover.md` for the full table):
 | D12 | v1 block scope: cpu, memory, net (`wlp7s0`), sound, keyboard layout, time, plus battery, disk and weather. Existing blocks preserve current formats/icons/thresholds/actions; all configurable. | Current six blocks only; adding a generic custom block. | User expanded v1 scope to include battery, disk and weather. |
 | D13 | Data sources: cpu/memory from `/proc/stat` and `/proc/meminfo`; sound via `wpctl`; net/SSID via `nmcli`, with timeouts and cached values; battery from `/sys/class/power_supply`; disk via `df -P -B1` (coreutils; std has no statvfs wrapper). The weather block is a placeholder for v1 (`lat`/`lon` are parsed but unused) until a data source is chosen. Battery and disk are disabled by default (not in the default block list) until configured. | `pactl`; `iw` + `/proc/net/wireless`; C PipeWire/Pulse/NetworkManager APIs; in-process weather HTTP. | No C deps, tools already on session PATH, caching prevents slow child tools from stalling output; weather data source deferred. |
 | D14 | Refresh model: single poll loop with per-block intervals and timeout = time to next deadline, plus a sway input-event subscription fd for keyboard updates. Defaults: cpu/memory/sound 1 s, net/time/keyboard 5 s, disk 10 s, battery 30 s, weather 300 s. | Fixed tick recomputing all blocks. | Deterministic, single-threaded output loop; keyboard reacts immediately to sway events. |
+| D15 | Native popup implementation: raw Wayland client over `$WAYLAND_DISPLAY` (wl_display/wl_registry/wl_compositor/wl_shm/wl_seat + zwlr_layer_shell_v1), wl_shm buffers via memfd + SCM_RIGHTS, keyboard interactivity exclusive for Esc/click-outside close, embedded 9x18 antialiased glyph cells rasterized from JetBrains Mono Nerd Font (SIL OFL 1.1). | libwayland-client + GTK/gtk4-layer-shell; cairo/pango rendering. | Zero C dependencies; only the protocol subset needed for two small widgets; smooth readable text with hard edges. |
 
 ## Architecture (proposed)
 
@@ -90,7 +93,10 @@ src/blocks.zig      block model + implementations: cpu, memory, net, sound, keyb
                     min_width/align
 src/sway.zig        sway IPC client over $SWAYSOCK: GET_INPUTS, SUBSCRIBE ["input"],
                     GET_OUTPUTS, GET_TREE, RUN_COMMAND (for layout switch and popup placement)
-src/actions.zig     click dispatch: built-in actions and external commands with env geometry
+src/actions.zig     click dispatch: built-in actions, popup placement, external commands
+src/wayland.zig     minimal raw Wayland client (wl_shm, layer-shell, seat/pointer/keyboard)
+src/popup.zig       native calendar + vertical volume widget rendering/input
+src/font_data.zig   embedded antialiased bitmap glyphs (JetBrains Mono, OFL 1.1)
 build.zig(+.zon)    build; `zig build test` runs unit tests
 flake.nix           package (zigStdenv + zig.hook, ReleaseSafe) + devShell
 doc/                plan, milestones, protocols, handover, Zig 0.17 patterns
@@ -109,7 +115,8 @@ swaybar ──spawn──▶ i3status-zig
               dispatch by block name
                 ├─ external command with I3S_* geometry env (btop, pavucontrol, wifi-menu)
                 ├─ keyboard layout: sway IPC RUN_COMMAND xkb_switch_layout next
-                └─ calendar: toggle gsimplecal, sway IPC GET_TREE/GET_OUTPUTS + move position
+                ├─ calendar: native layer-shell calendar popup under the time block
+                └─ volume: native layer-shell vertical slider under the sound block
 ```
 
 ### Event loop
@@ -135,7 +142,7 @@ info/good/warning/critical.
 
 ### Testing
 
-Unit tests for: i3bar JSON framing (header, status arrays, comma placement, escaping), click
+Unit tests for: i3bar JSON framing, wayland message framing/popup date+slider math/font color blending (header, status arrays, comma placement, escaping), click
 event stripping/parsing (including `[\n` and `,{...}`), min_width/align emission, keyboard
 layout code selection (index → code list, missing/unknown names), sway IPC message
 encode/decode, calendar geometry math (clamp to output, y = bar height + gap), block formats
@@ -153,4 +160,4 @@ tests.
 | External tools for sound/net (pactl/wpctl/nmcli) may be missing or slow | Use timeouts and cached values; fall back to placeholders; document dependencies; choose simplest source (proc/sysfs where possible). |
 | Sway config `xkb_layout` parsing (includes, multiple keyboard sections, quotes) | Parse the `input type:keyboard` block(s); fallback to a small mapping table for `xkb_layout_names`; tests. |
 | i3bar streaming JSON parsing quirks in swaybar (header must arrive completely first, comma framing) | Follow `doc/protocols.md`; test live with swaybar early (M1) and keep a plain-text fallback only for debugging. |
-| No popup support in protocol | Keep gsimplecal + sway IPC anchoring; document clearly. |
+| No popup support in protocol | Native layer-shell popups rendered in-process; focused-output placement; documented multi-output limitation. |

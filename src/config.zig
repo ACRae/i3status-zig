@@ -17,6 +17,7 @@ pub const Kind = enum {
 
 pub const ActionKind = enum {
     calendar,
+    volume,
     layout_next,
 };
 
@@ -88,7 +89,10 @@ pub const default_blocks = [_]BlockConfig{
     },
     .{
         .kind = .sound,
-        .clicks = &.{.{ .button = 1, .cmd = "pavucontrol" }},
+        .clicks = &.{
+            .{ .button = 1, .action = .volume },
+            .{ .button = 3, .cmd = "pavucontrol" },
+        },
     },
     .{
         .kind = .keyboard,

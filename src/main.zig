@@ -7,6 +7,7 @@ const protocol = @import("protocol.zig");
 const blocks = @import("blocks.zig");
 const actions = @import("actions.zig");
 const sway = @import("sway.zig");
+const popup = @import("popup.zig");
 
 pub const version = "0.0.1";
 
@@ -60,7 +61,7 @@ const help_text =
     \\  -c, --config PATH   ZON configuration file
     \\  -h, --help          Show this help and exit
     \\  -V, --version       Show version and exit
-    \\      --calendar      Toggle/anchor gsimplecal using the fallback position
+    \\      --calendar      Open the native calendar popup with the fallback position
     \\
 ;
 
@@ -111,6 +112,7 @@ fn pumpClickLines(
     env: *const std.process.Environ.Map,
     cfg: *const config.Config,
     states: []blocks.BlockState,
+    popups: *popup.Manager,
     line_buf: []u8,
     line_len: *usize,
     now: i64,
@@ -132,6 +134,7 @@ fn pumpClickLines(
                     if (state.cfg.kind == .keyboard) state.next_due_ms = now;
                 }
             }
+            if (outcome.popup_request) |req| popups.toggle(req);
         }
     }
 }
@@ -169,7 +172,11 @@ pub fn main(init: std.process.Init) !void {
     };
 
     if (cli.calendar) {
-        actions.runCalendarOnce(io, gpa, env, &cfg);
+        const req = actions.fallbackPopupRequest(io, gpa, env, &cfg, .calendar) orelse return;
+        var cal_popup = popup.Manager.init(io, gpa, env, &cfg);
+        defer cal_popup.deinit();
+        cal_popup.toggle(req);
+        cal_popup.runUntilClosed();
         return;
     }
 
@@ -183,6 +190,9 @@ pub fn main(init: std.process.Init) !void {
 
     const states = try blocks.initStates(gpa, &cfg);
     defer gpa.free(states);
+
+    var popups = popup.Manager.init(io, gpa, env, &cfg);
+    defer popups.deinit();
 
     var sway_sub: ?sway.Subscription = null;
     defer if (sway_sub) |*sub| sub.close(io);
@@ -230,12 +240,20 @@ pub fn main(init: std.process.Init) !void {
         if (timeout_i64 > 1000) timeout_i64 = 1000;
         const timeout_ms: i32 = @intCast(timeout_i64);
 
-        var fds: [2]std.posix.pollfd = undefined;
+        var fds: [3]std.posix.pollfd = undefined;
         var nfds: usize = 0;
         fds[nfds] = .{ .fd = std.posix.STDIN_FILENO, .events = std.posix.POLL.IN, .revents = 0 };
         nfds += 1;
+        var sway_idx: ?usize = null;
         if (sway_sub) |*sub| {
             fds[nfds] = .{ .fd = sub.fd(), .events = std.posix.POLL.IN, .revents = 0 };
+            sway_idx = nfds;
+            nfds += 1;
+        }
+        var wl_idx: ?usize = null;
+        if (popups.pollFd()) |wl_fd| {
+            fds[nfds] = .{ .fd = wl_fd, .events = std.posix.POLL.IN, .revents = 0 };
+            wl_idx = nfds;
             nfds += 1;
         }
 
@@ -257,11 +275,11 @@ pub fn main(init: std.process.Init) !void {
                 @memcpy(line_buf[line_len .. line_len + take], tmp[0..take]);
                 line_len += take;
                 now = nowMs(io);
-                pumpClickLines(io, gpa, env, &cfg, states, &line_buf, &line_len, now);
+                pumpClickLines(io, gpa, env, &cfg, states, &popups, &line_buf, &line_len, now);
             }
 
-            if (nfds > 1) {
-                const sway_revents = fds[1].revents;
+            if (sway_idx) |idx| {
+                const sway_revents = fds[idx].revents;
                 if (sway_revents & (std.posix.POLL.IN | std.posix.POLL.HUP | std.posix.POLL.ERR) != 0) {
                     if (sway_sub) |*sub| {
                         sub.drainEvent(gpa, io) catch {
@@ -276,6 +294,19 @@ pub fn main(init: std.process.Init) !void {
                         }
                     }
                 }
+            }
+
+            if (wl_idx) |idx| {
+                const wl_revents = fds[idx].revents;
+                if (wl_revents & (std.posix.POLL.IN | std.posix.POLL.HUP | std.posix.POLL.ERR) != 0) {
+                    popups.handleEvents();
+                }
+            }
+        }
+
+        if (popups.takeSoundDirty()) {
+            for (states) |*state| {
+                if (state.cfg.kind == .sound) state.next_due_ms = now;
             }
         }
 
@@ -318,4 +349,6 @@ test {
     _ = @import("sway.zig");
     _ = @import("blocks.zig");
     _ = @import("actions.zig");
+    _ = @import("wayland.zig");
+    _ = @import("popup.zig");
 }

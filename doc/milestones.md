@@ -18,6 +18,7 @@ day-to-day loop.
 | M3 | Core blocks and theme parity | cpu, memory, net, sound, time with Catppuccin/Nerd Font look matching current bar | **done** |
 | M4 | Fixed widths, click geometry, calendar | No layout shift on mute/CPU 100%; `calendar` anchored from native click geometry; proxy removed | **done** (live bar verified; old helper scripts remain on disk, unreferenced) |
 | M5 | Polish, packaging, release | CLI/config/errors, live bar check, `nix build` clean, README/docs, tag | planned |
+| M6 | Native popup widgets | Native layer-shell calendar replaces gsimplecal; sound left-click opens vertical slider volume widget, right-click pavucontrol; antialiased bitmap font; hard edges | **done** (live tested) |
 
 ## M0 — Repo scaffold and handover docs (done)
 
@@ -98,15 +99,31 @@ Deliverables:
   `I3S_EVENT`, `I3S_X`, `I3S_Y`, `I3S_RELATIVE_X`, `I3S_RELATIVE_Y`, `I3S_WIDTH`,
   `I3S_HEIGHT`, `I3S_SCALE`, `I3S_CENTER_X` (or similar; documented); spawn external commands
   detached/reaped without blocking the output loop.
-* Built-in calendar action: toggle gsimplecal, compute popup position from click geometry +
-  `GET_OUTPUTS`/`GET_TREE`, `RUN_COMMAND move absolute position`; clamp to output; fallback
-  right-aligned for keybind invocation; document single/multi-output behaviour. Remove
-  `i3status-rs-proxy` and the `calendar-geom` file from the live setup.
+* Built-in calendar action: native layer-shell calendar popup (no gsimplecal), positioned from
+  click geometry + focused output rect; clamp to output; `--calendar` right-aligned fallback
+  for keybind invocation; document single/multi-output behaviour. Remove `i3status-rs-proxy`
+  and the `calendar-geom` file from the live setup.
 * Tests: geometry math/clamping, action env construction, click dispatch by name/button.
 
 Acceptance: no block moves when mute toggles or CPU hits 100%; clicking the time block opens
 gsimplecal centred under it and clicking elsewhere closes it; clicking the keyboard block
 switches layout; no proxy script in `~/.config/sway/config`.
+
+## M6 — Native popup widgets (done)
+
+Deliverables implemented and live-tested:
+
+* `src/wayland.zig`: minimal raw Wayland client (wl_display/registry/compositor/shm/seat,
+  layer-shell, SCM_RIGHTS memfd buffers).
+* `src/popup.zig`: native calendar (month grid, today highlight, prev/next, title reset,
+  Monday start, Esc/click-outside/toggle close) and native vertical volume controller (slim
+  4px rail, rectangular knob, click/drag sets default sink via `wpctl`, unmutes, updates bar).
+* `src/font_data.zig`: embedded 9x18 antialiased alpha glyphs rasterized from JetBrains Mono
+  Nerd Font 12px (SIL OFL 1.1); text blends over widget colors.
+* Hard-edged rectangles only (square corners, slim vertical rail). Default clicks: sound
+  left-click opens volume widget, sound right-click runs `pavucontrol`; time left-click opens
+  calendar.
+* `--calendar` opens the native calendar right-aligned and blocks until closed.
 
 ## M5 — Polish, packaging, release
 
@@ -127,5 +144,5 @@ code; tag v0.1.0 published.
 
 * Multi-output calendar anchoring (v1 uses the focused output; click events lack an output id).
 * Weather data source/provider (the block is a placeholder for now).
-* In-process Wayland calendar popup (separate project; gsimplecal is the v1 answer).
+* Multi-output native popup placement beyond the focused output origin (single-output v1).
 * Exact centred clock (swaybar limitation; only possible with a swaybar patch or spacer hack).
