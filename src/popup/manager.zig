@@ -8,6 +8,7 @@ const std = @import("std");
 const Io = std.Io;
 const linux = std.os.linux;
 const config = @import("../config.zig");
+const sway = @import("../sway.zig");
 const wayland = @import("wayland.zig");
 const ui = @import("ui.zig");
 const calendar_widget = @import("../calendar/calendar.zig");
@@ -74,6 +75,7 @@ pub const Manager = struct {
     layer_surface_id: u32 = 0,
 
     widget: ?Widget = null,
+    sway_font: ?[]u8 = null,
 
     buffer_mem: ?[]align(std.heap.page_size_min) u8 = null,
     slots: [2]BufferSlot = .{ .{}, .{} },
@@ -85,11 +87,32 @@ pub const Manager = struct {
     keyboard_focused: bool = false,
 
     pub fn init(io: Io, gpa: std.mem.Allocator, env: *const std.process.Environ.Map, cfg: *const config.Config) Manager {
-        return .{ .io = io, .gpa = gpa, .env = env, .cfg = cfg };
+        var m = Manager{ .io = io, .gpa = gpa, .env = env, .cfg = cfg };
+        m.loadSwayFont();
+        return m;
+    }
+
+    fn loadSwayFont(self: *Manager) void {
+        const sock = self.env.get("SWAYSOCK") orelse return;
+        self.sway_font = sway.getBarFont(self.gpa, self.io, sock) catch null;
     }
 
     pub fn deinit(self: *Manager) void {
         self.closePopup();
+        if (self.sway_font) |font| {
+            self.gpa.free(font);
+            self.sway_font = null;
+        }
+    }
+
+    /// Configured override wins; otherwise use the font from the running sway
+    /// bar config, with the built-in default as fallback.
+    fn effectiveFont(self: *const Manager) []const u8 {
+        if (self.cfg.font) |override| {
+            if (override.len > 0) return override;
+        }
+        if (self.sway_font) |font| return font;
+        return config.default_font;
     }
 
     pub fn pollFd(self: *const Manager) ?std.posix.fd_t {
@@ -298,7 +321,7 @@ pub const Manager = struct {
         const slot = &self.slots[idx];
         const ptr_bytes = mem.ptr + slot.offset;
         const pixels: [*]u32 = @ptrCast(@alignCast(ptr_bytes));
-        var canvas = ui.Canvas.init(self.gpa, @ptrCast(pixels), self.width, self.height, self.cfg.font) catch {
+        var canvas = ui.Canvas.init(self.gpa, @ptrCast(pixels), self.width, self.height, self.effectiveFont()) catch {
             self.fail();
             return;
         };

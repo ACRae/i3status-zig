@@ -7,6 +7,7 @@ pub const msg_run_command: u32 = 0;
 pub const msg_subscribe: u32 = 2;
 pub const msg_get_outputs: u32 = 3;
 pub const msg_get_tree: u32 = 4;
+pub const msg_get_bar_config: u32 = 6;
 pub const msg_get_inputs: u32 = 100;
 
 pub const magic = "i3-ipc";
@@ -163,6 +164,41 @@ pub fn getOutputs(gpa: std.mem.Allocator, io: Io, socket_path: []const u8) ![]u8
 
 pub fn getTree(gpa: std.mem.Allocator, io: Io, socket_path: []const u8) ![]u8 {
     return request(gpa, io, socket_path, msg_get_tree, "", 500);
+}
+
+/// Returns the ids of all configured bars (GET_BAR_CONFIG with empty payload).
+pub fn parseFirstBarId(allocator: std.mem.Allocator, json: []const u8) !?[]const u8 {
+    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, json, .{});
+    if (parsed.value != .array) return null;
+    if (parsed.value.array.items.len == 0) return null;
+    const first = parsed.value.array.items[0];
+    if (first != .string) return null;
+    return first.string;
+}
+
+/// Extracts the Pango font description from a GET_BAR_CONFIG reply object.
+/// Returns an owned string allocated with `allocator`.
+pub fn parseBarFont(allocator: std.mem.Allocator, json: []const u8) !?[]u8 {
+    var arena_inst = std.heap.ArenaAllocator.init(allocator);
+    defer arena_inst.deinit();
+    const parsed = try std.json.parseFromSlice(std.json.Value, arena_inst.allocator(), json, .{});
+    if (parsed.value != .object) return null;
+    const font_value = parsed.value.object.get("font") orelse return null;
+    if (font_value != .string or font_value.string.len == 0) return null;
+    return try allocator.dupe(u8, font_value.string);
+}
+
+/// Reads the first configured sway bar's font via GET_BAR_CONFIG.
+/// Returns null when no sway bar/socket is available. Caller owns result.
+pub fn getBarFont(gpa: std.mem.Allocator, io: Io, socket_path: []const u8) !?[]u8 {
+    const list = try request(gpa, io, socket_path, msg_get_bar_config, "", 500);
+    defer gpa.free(list);
+    var arena_inst = std.heap.ArenaAllocator.init(gpa);
+    defer arena_inst.deinit();
+    const bar_id = (try parseFirstBarId(arena_inst.allocator(), list)) orelse return null;
+    const config_json = try request(gpa, io, socket_path, msg_get_bar_config, bar_id, 500);
+    defer gpa.free(config_json);
+    return parseBarFont(gpa, config_json) catch null;
 }
 
 // --- keyboard layout helpers ------------------------------------------------------
@@ -483,4 +519,22 @@ test "focused output lookup" {
     const rect = (try focusedOutputRect(arena_inst.allocator(), outputs)).?;
     try std.testing.expectEqual(@as(i32, 2560), rect.width);
     try std.testing.expectEqual(@as(i32, 1440), rect.height);
+}
+
+test "GET_BAR_CONFIG font parsing" {
+    const gpa = std.testing.allocator;
+    var arena_inst = std.heap.ArenaAllocator.init(gpa);
+    defer arena_inst.deinit();
+    const ids = "[ \"bar-0\", \"bar-1\" ]";
+    const id = (try parseFirstBarId(arena_inst.allocator(), ids)).?;
+    try std.testing.expectEqualStrings("bar-0", id);
+
+    const cfg_json =
+        \\{ "id": "bar-0", "font": "JetBrainsMono Nerd Font 10.5", "bar_height": 25 }
+    ;
+    const font = (try parseBarFont(gpa, cfg_json)).?;
+    defer gpa.free(font);
+    try std.testing.expectEqualStrings("JetBrainsMono Nerd Font 10.5", font);
+    try std.testing.expect((try parseBarFont(gpa, "{}")) == null);
+    try std.testing.expect((try parseFirstBarId(arena_inst.allocator(), "[]")) == null);
 }

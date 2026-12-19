@@ -86,7 +86,7 @@ All fields are optional; missing fields use the defaults below.
 .{
     .bar_height = 25,
     .bar_gap = 4,
-    .font = "JetBrainsMono Nerd Font 10.5", # keep in sync with sway bar font
+    // .font = "JetBrainsMono Nerd Font 10.5", # optional override; default from sway bar config
     .popup_margin = 4,
     .edge_padding = 8,
     .theme = .{
@@ -134,9 +134,10 @@ All fields are optional; missing fields use the defaults below.
 }
 ```
 
-Top-level fields: `bar_height`, `bar_gap`, `popup_margin`, `edge_padding`, `font` (Pango
-description for native popup text; default `JetBrainsMono Nerd Font 10.5`, keep in sync with
-sway's `font pango:...`), `theme`, and `blocks`.
+Top-level fields: `bar_height`, `bar_gap`, `popup_margin`, `edge_padding`, `theme`, `blocks`,
+and optional `font`. By default native popup text uses the running sway bar's font, read via
+sway IPC (`GET_BAR_CONFIG`), falling back to `JetBrainsMono Nerd Font 10.5`; setting `font`
+overrides it.
 
 Per-block fields: `kind`, `name`, `instance`, `interval_ms`, `icon`, `icon_width`,
 `value_width`, `min_width`, `text_align` (`.left`/`.center`/`.right`; emitted as the i3bar

@@ -122,8 +122,10 @@ Deliverables implemented and live-tested:
 * `src/volume/volume.zig`: native vertical volume widget (slim 4px rail, rectangular knob,
   click/drag sets default sink via `wpctl`, unmutes, updates bar).
 * `src/popup/text.zig`: runtime Pango/Cairo text rendering with swaybar's font description
-  (`JetBrainsMono Nerd Font 10.5`) and options (SUBPIXEL RGB antialias, fractional glyph
-  positions, single-paragraph layout); system Pango/Cairo linked via build.zig.
+  (read from the running sway bar via sway IPC `GET_BAR_CONFIG`, optional config `font`
+  override, fallback `JetBrainsMono Nerd Font 10.5`) and options (SUBPIXEL RGB antialias,
+  fractional glyph positions, single-paragraph layout); system Pango/Cairo linked via
+  build.zig.
 * Hard-edged rectangles only (square corners, slim vertical rail). Default clicks: sound
   left-click opens volume widget, sound right-click runs `pavucontrol`; time left-click opens
   calendar.

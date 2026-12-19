@@ -138,9 +138,10 @@ surfaces created directly by the status generator over `$WAYLAND_DISPLAY`:
   focused output with `popup_margin`; `y = output.y + bar_height + gap`. Margins sent to
   layer-shell are output-local (absolute position minus focused output origin).
 * Rendering: hard-edged Cairo rectangles only (no rounded corners/curves); text is rendered
-  at runtime with Pango/Cairo using the configured `font` (default
-  `JetBrainsMono Nerd Font 10.5`, matching the sway bar font), RGB subpixel antialiasing,
-  fractional glyph positions and single-paragraph layout (same options as swaybar).
+  at runtime with Pango/Cairo using the running sway bar's font (read via sway IPC
+  `GET_BAR_CONFIG`, overridable with config `font`, fallback `JetBrainsMono Nerd Font 10.5`),
+  RGB subpixel antialiasing, fractional glyph positions and single-paragraph layout (same
+  options as swaybar).
 * Volume controller: vertical slim 4px rail with a rectangular knob; click/drag maps y to
   0..100% and runs `wpctl set-volume @DEFAULT_AUDIO_SINK@ N%`, unmuting if needed; bar
   sound block refreshes immediately. Sound left-click opens it; sound right-click runs
