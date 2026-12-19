@@ -948,6 +948,29 @@ test "split icon/value fixed slots and muted icon width" {
     try std.testing.expectEqual(@as(?u32, 56), out2[1].min_width);
 }
 
+test "natural-width mode: split=false and min_width=0 emits one unwidthed block" {
+    const gpa = std.testing.allocator;
+    var arena_inst = std.heap.ArenaAllocator.init(gpa);
+    defer arena_inst.deinit();
+    const source: [:0]const u8 =
+        \\.{
+        \\    .blocks = .{
+        \\        .{ .kind = .cpu, .icon = "\u{f0e4}", .split = false, .min_width = 0 },
+        \\    },
+        \\}
+    ;
+    const cfg = try config.parseZon(gpa, arena_inst.allocator(), source);
+    var state = BlockState.init(&cfg.blocks[0]);
+    state.setValue("0%");
+    const theme: config.Theme = .{};
+    var out: [2]protocol.Block = undefined;
+    var n: usize = 0;
+    state.appendBlocks(&out, &n, &theme);
+    try std.testing.expectEqual(@as(usize, 1), n);
+    try std.testing.expectEqual(@as(?u32, 0), out[0].min_width);
+    try std.testing.expect(std.mem.find(u8, out[0].full_text, "0%") != null);
+}
+
 test "TZif offset parsing from synthetic v2 file" {
     var data: [44 + 44 + 8 + 1 + 6]u8 = @splat(0);
     @memcpy(data[0..5], "TZif2");

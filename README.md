@@ -80,6 +80,12 @@ calibrated for JetBrains Mono at bar size 10.5: icons 28px (sound 46px for the t
 muted icon), cpu/sound value 56px, memory 156px, net 160px, keyboard 36px, time 148px. If
 text or fonts grow, increase the widths in the config so blocks never shift.
 
+To opt out of fixed widths (natural text width like the old i3status-rust bar):
+set `.split = false` and `.min_width = 0` on each block, and remove/ignore
+`icon_width`/`value_width`. Alternatively keep split slots but set `.icon_width = 0` and
+`.value_width = 0` for natural-width icon/value sub-blocks. With `min_width = 0`, swaybar uses
+the measured text width, so values can shift as they change.
+
 ## Configuration (ZON)
 
 All fields are optional; missing fields use the defaults below.
