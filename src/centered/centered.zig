@@ -48,7 +48,7 @@ pub const Manager = struct {
     height: i32 = 0,
 
     state: ?*blocks.BlockState = null,
-    sway_font: ?[]u8 = null,
+    bar_info: ?sway.BarInfo = null,
 
     buffer_mem: ?[]align(std.heap.page_size_min) u8 = null,
     slots: [2]BufferSlot = .{ .{}, .{} },
@@ -62,15 +62,15 @@ pub const Manager = struct {
 
     pub fn init(io: Io, gpa: std.mem.Allocator, env: *const std.process.Environ.Map, cfg: *const config.Config) Manager {
         var m = Manager{ .io = io, .gpa = gpa, .env = env, .cfg = cfg };
-        m.loadSwayFont();
+        m.loadSwayBarInfo();
         return m;
     }
 
     pub fn deinit(self: *Manager) void {
         self.closeSurface();
-        if (self.sway_font) |font| {
-            self.gpa.free(font);
-            self.sway_font = null;
+        if (self.bar_info) |*info| {
+            info.deinit(self.gpa);
+            self.bar_info = null;
         }
     }
 
@@ -81,17 +81,31 @@ pub const Manager = struct {
         return null;
     }
 
-    fn loadSwayFont(self: *Manager) void {
+    fn loadSwayBarInfo(self: *Manager) void {
         const sock = self.env.get("SWAYSOCK") orelse return;
-        self.sway_font = sway.getBarFont(self.gpa, self.io, sock) catch null;
+        self.bar_info = sway.getBarInfo(self.gpa, self.io, sock) catch null;
     }
 
     fn effectiveFont(self: *const Manager) []const u8 {
         if (self.cfg.font) |override| {
             if (override.len > 0) return override;
         }
-        if (self.sway_font) |font| return font;
+        if (self.bar_info) |info| {
+            if (info.font) |font| return font;
+        }
         return config.default_font;
+    }
+
+    fn barHeight(self: *const Manager) i32 {
+        if (self.bar_info) |info| {
+            if (info.bar_height) |h| return h;
+        }
+        return self.cfg.bar_height;
+    }
+
+    fn effectivePalette(self: *const Manager) ui.Palette {
+        const bar_bg: ?[]const u8 = if (self.bar_info) |info| info.background else null;
+        return ui.Palette.fromConfig(&self.cfg.theme, &self.cfg.popups, bar_bg);
     }
 
     fn connect(self: *Manager) !void {
@@ -129,10 +143,10 @@ pub const Manager = struct {
             const d = &self.display.?;
             var b = wayland.Builder.init(self.layer_surface_id, wayland.msg.layer_surface_set_size);
             b.putU32(@intCast(desired)) catch return;
-            b.putU32(@intCast(self.cfg.bar_height)) catch return;
+            b.putU32(@intCast(self.barHeight())) catch return;
             d.send(b.finish(), null) catch return;
             self.width = desired;
-            self.height = self.cfg.bar_height;
+            self.height = self.barHeight();
             self.configured = false;
             return;
         }
@@ -142,7 +156,7 @@ pub const Manager = struct {
     fn createSurface(self: *Manager, width: i32) !void {
         try self.connect();
         const d = &self.display.?;
-        const height = self.cfg.bar_height;
+        const height = self.barHeight();
         const surface_id = try d.allocId(.surface);
         var b = wayland.Builder.init(d.compositor_id, wayland.msg.compositor_create_surface);
         try b.putU32(surface_id);
@@ -311,7 +325,7 @@ pub const Manager = struct {
         const pixels: [*]u32 = @ptrCast(@alignCast(ptr_bytes));
         var canvas = ui.Canvas.init(self.gpa, @ptrCast(pixels), self.width, self.height, self.effectiveFont()) catch return;
         defer canvas.deinit();
-        const palette = ui.Palette.fromTheme(&self.cfg.theme);
+        const palette = self.effectivePalette();
         // Opaque base matching the bar background so subpixel text rendering
         // matches swaybar and transparent idle blocks blend seamlessly.
         canvas.fill(palette.base);

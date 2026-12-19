@@ -23,10 +23,10 @@ pub const Request = struct {
     y: i32,
 };
 
-pub fn widgetSize(kind: Kind) struct { width: i32, height: i32 } {
+pub fn widgetSize(kind: Kind, cfg: *const config.Config) struct { width: i32, height: i32 } {
     return switch (kind) {
-        .calendar => .{ .width = calendar_widget.width, .height = calendar_widget.height },
-        .volume => .{ .width = volume_widget.width, .height = volume_widget.height },
+        .calendar => .{ .width = cfg.popups.calendar.width, .height = cfg.popups.calendar.height },
+        .volume => .{ .width = cfg.popups.volume.width, .height = cfg.popups.volume.height },
     };
 }
 
@@ -75,7 +75,7 @@ pub const Manager = struct {
     layer_surface_id: u32 = 0,
 
     widget: ?Widget = null,
-    sway_font: ?[]u8 = null,
+    bar_info: ?sway.BarInfo = null,
 
     buffer_mem: ?[]align(std.heap.page_size_min) u8 = null,
     slots: [2]BufferSlot = .{ .{}, .{} },
@@ -88,20 +88,20 @@ pub const Manager = struct {
 
     pub fn init(io: Io, gpa: std.mem.Allocator, env: *const std.process.Environ.Map, cfg: *const config.Config) Manager {
         var m = Manager{ .io = io, .gpa = gpa, .env = env, .cfg = cfg };
-        m.loadSwayFont();
+        m.loadSwayBarInfo();
         return m;
     }
 
-    fn loadSwayFont(self: *Manager) void {
+    fn loadSwayBarInfo(self: *Manager) void {
         const sock = self.env.get("SWAYSOCK") orelse return;
-        self.sway_font = sway.getBarFont(self.gpa, self.io, sock) catch null;
+        self.bar_info = sway.getBarInfo(self.gpa, self.io, sock) catch null;
     }
 
     pub fn deinit(self: *Manager) void {
         self.closePopup();
-        if (self.sway_font) |font| {
-            self.gpa.free(font);
-            self.sway_font = null;
+        if (self.bar_info) |*info| {
+            info.deinit(self.gpa);
+            self.bar_info = null;
         }
     }
 
@@ -111,8 +111,22 @@ pub const Manager = struct {
         if (self.cfg.font) |override| {
             if (override.len > 0) return override;
         }
-        if (self.sway_font) |font| return font;
+        if (self.bar_info) |info| {
+            if (info.font) |font| return font;
+        }
         return config.default_font;
+    }
+
+    fn effectivePalette(self: *const Manager) ui.Palette {
+        const bar_bg: ?[]const u8 = if (self.bar_info) |info| info.background else null;
+        return ui.Palette.fromConfig(&self.cfg.theme, &self.cfg.popups, bar_bg);
+    }
+
+    fn soundSink(cfg: *const config.Config) ?[]const u8 {
+        for (cfg.blocks) |block| {
+            if (block.kind == .sound and block.sink != null) return block.sink;
+        }
+        return null;
     }
 
     pub fn pollFd(self: *const Manager) ?std.posix.fd_t {
@@ -145,7 +159,7 @@ pub const Manager = struct {
         if (self.display == null) {
             self.display = try wayland.Display.connect(self.gpa, self.io, self.env);
         }
-        const size = widgetSize(req.kind);
+        const size = widgetSize(req.kind, self.cfg);
         self.kind = req.kind;
         self.x = req.x;
         self.y = req.y;
@@ -157,8 +171,8 @@ pub const Manager = struct {
         self.keyboard_focused = false;
         self.needs_redraw = false;
         self.widget = switch (req.kind) {
-            .calendar => .{ .calendar = calendar_widget.Widget.init(self.io, self.gpa) },
-            .volume => .{ .volume = volume_widget.Widget.init(self.io, self.gpa) },
+            .calendar => .{ .calendar = calendar_widget.Widget.init(self.io, self.gpa, &self.cfg.popups.calendar) },
+            .volume => .{ .volume = volume_widget.Widget.init(self.io, self.gpa, &self.cfg.popups.volume, soundSink(self.cfg)) },
         };
 
         const d = &self.display.?;
@@ -326,7 +340,7 @@ pub const Manager = struct {
             return;
         };
         defer canvas.deinit();
-        const palette = ui.Palette.fromTheme(&self.cfg.theme);
+        const palette = self.effectivePalette();
         if (self.widget) |*w| {
             switch (w.*) {
                 .calendar => |*cal| cal.render(&canvas, palette),

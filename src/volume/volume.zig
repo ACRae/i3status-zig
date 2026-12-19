@@ -5,18 +5,20 @@
 const std = @import("std");
 const Io = std.Io;
 const blocks = @import("../blocks.zig");
+const config = @import("../config.zig");
 const ui = @import("../popup/ui.zig");
 
-pub const width: i32 = 72;
-pub const height: i32 = 210;
+fn trackRect(layout: *const config.VolumeConfig) ui.Rect {
+    return .{
+        .x = @divTrunc(layout.width, 2) - @divTrunc(layout.rail_width, 2),
+        .y = layout.rail_y,
+        .w = layout.rail_width,
+        .h = layout.rail_h,
+    };
+}
 
-const track = ui.Rect{ .x = @divTrunc(width, 2) - 2, .y = 52, .w = 4, .h = 146 };
-const knob_w: i32 = 20;
-const knob_h: i32 = 8;
-const title_y: i32 = 10;
-const percent_y: i32 = 28;
-
-pub fn volumePercentForY(py: i32) u8 {
+pub fn volumePercentForY(layout: *const config.VolumeConfig, py: i32) u8 {
+    const track = trackRect(layout);
     const rel = std.math.clamp(py - track.y, 0, track.h);
     const inverted = track.h - rel;
     return @intCast(@divTrunc(inverted * 100 + @divTrunc(track.h, 2), track.h));
@@ -40,6 +42,8 @@ fn runShortCommand(gpa: std.mem.Allocator, io: Io, argv: []const []const u8) ![]
 pub const Widget = struct {
     io: Io,
     gpa: std.mem.Allocator,
+    layout: config.VolumeConfig = .{},
+    sink: []const u8 = "@DEFAULT_AUDIO_SINK@",
     percent: u8 = 50,
     muted: bool = false,
     pending_volume: ?u8 = null,
@@ -47,14 +51,19 @@ pub const Widget = struct {
     dragging: bool = false,
     sound_dirty: bool = false,
 
-    pub fn init(io: Io, gpa: std.mem.Allocator) Widget {
-        var w = Widget{ .io = io, .gpa = gpa };
+    pub fn init(io: Io, gpa: std.mem.Allocator, layout: *const config.VolumeConfig, sound_sink: ?[]const u8) Widget {
+        var w = Widget{
+            .io = io,
+            .gpa = gpa,
+            .layout = layout.*,
+            .sink = layout.sink orelse sound_sink orelse "@DEFAULT_AUDIO_SINK@",
+        };
         w.query();
         return w;
     }
 
     fn query(self: *Widget) void {
-        const out = runShortCommand(self.gpa, self.io, &.{ "wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@" }) catch return;
+        const out = runShortCommand(self.gpa, self.io, &.{ "wpctl", "get-volume", self.sink }) catch return;
         defer self.gpa.free(out);
         if (blocks.parseWpctlVolume(out)) |info| {
             self.percent = info.percent;
@@ -65,10 +74,10 @@ pub const Widget = struct {
     fn apply(self: *Widget, percent: u8) void {
         var pct_buf: [32]u8 = undefined;
         const pct = std.mem.print(&pct_buf, "{d}%", .{percent}) catch return;
-        const out = runShortCommand(self.gpa, self.io, &.{ "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", pct }) catch return;
+        const out = runShortCommand(self.gpa, self.io, &.{ "wpctl", "set-volume", self.sink, pct }) catch return;
         self.gpa.free(out);
         if (self.muted) {
-            const mute_out = runShortCommand(self.gpa, self.io, &.{ "wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0" }) catch null;
+            const mute_out = runShortCommand(self.gpa, self.io, &.{ "wpctl", "set-mute", self.sink, "0" }) catch null;
             if (mute_out) |m| self.gpa.free(m);
             self.muted = false;
         }
@@ -88,7 +97,7 @@ pub const Widget = struct {
     }
 
     fn updateFromPointer(self: *Widget, py: i32, force: bool) bool {
-        const pct = volumePercentForY(py);
+        const pct = volumePercentForY(&self.layout, py);
         if (pct == self.percent and !self.muted) return false;
         self.percent = pct;
         self.muted = false;
@@ -103,37 +112,41 @@ pub const Widget = struct {
     }
 
     pub fn render(self: *const Widget, canvas: *ui.Canvas, palette: ui.Palette) void {
+        const layout = &self.layout;
+        const track = trackRect(layout);
         canvas.fill(palette.base);
-        canvas.frameRect(.{ .x = 0, .y = 0, .w = width, .h = height }, palette.surface2);
+        canvas.frameRect(.{ .x = 0, .y = 0, .w = layout.width, .h = layout.height }, palette.surface2);
 
         const title = if (self.muted) "Muted" else "Volume";
-        canvas.drawTextCentered(@divTrunc(width, 2), title_y, title, palette.text);
+        canvas.drawTextCentered(@divTrunc(layout.width, 2), layout.title_y, title, palette.text);
 
         var pct_buf: [16]u8 = undefined;
         const pct_text = std.mem.print(&pct_buf, "{d}%", .{self.percent}) catch "";
-        canvas.drawTextCentered(@divTrunc(width, 2), percent_y, pct_text, palette.text);
+        canvas.drawTextCentered(@divTrunc(layout.width, 2), layout.percent_y, pct_text, palette.text);
 
         // Slim vertical rail; knob travels top (100%) to bottom (0%).
         canvas.fillRect(track.x, track.y, track.w, track.h, palette.surface0);
-        const knob_travel = track.h - knob_h;
+        const knob_travel = track.h - layout.knob_height;
         const knob_offset: i32 = @intCast(@divTrunc(@as(i64, 100 - self.percent) * knob_travel + 50, 100));
         const knob_y = track.y + knob_offset;
-        const filled_top = knob_y + @divTrunc(knob_h, 2);
+        const filled_top = knob_y + @divTrunc(layout.knob_height, 2);
         if (filled_top < track.y + track.h) {
             canvas.fillRect(track.x, filled_top, track.w, track.y + track.h - filled_top, palette.accent);
         }
-        const knob_x = @divTrunc(width, 2) - @divTrunc(knob_w, 2);
-        canvas.fillRect(knob_x, knob_y, knob_w, knob_h, palette.text);
-        canvas.frameRect(.{ .x = knob_x, .y = knob_y, .w = knob_w, .h = knob_h }, palette.surface2);
+        const knob_x = @divTrunc(layout.width, 2) - @divTrunc(layout.knob_width, 2);
+        canvas.fillRect(knob_x, knob_y, layout.knob_width, layout.knob_height, palette.text);
+        canvas.frameRect(.{ .x = knob_x, .y = knob_y, .w = layout.knob_width, .h = layout.knob_height }, palette.surface2);
     }
 
     /// Returns true when the visual state changed and needs a redraw.
     pub fn pointerPress(self: *Widget, px: i32, py: i32) bool {
+        const layout = &self.layout;
+        const track = trackRect(layout);
         const hit = ui.Rect{
-            .x = @divTrunc(width, 2) - @divTrunc(knob_w, 2) - 4,
-            .y = track.y - knob_h,
-            .w = knob_w + 8,
-            .h = track.h + knob_h * 2,
+            .x = @divTrunc(layout.width, 2) - @divTrunc(layout.knob_width, 2) - 4,
+            .y = track.y - layout.knob_height,
+            .w = layout.knob_width + 8,
+            .h = track.h + layout.knob_height * 2,
         };
         if (!hit.contains(px, py)) return false;
         self.dragging = true;
@@ -163,9 +176,11 @@ pub const Widget = struct {
 // --- tests ------------------------------------------------------------------------
 
 test "vertical volume slider hit math is clamped to 0..100" {
-    try std.testing.expectEqual(@as(u8, 100), volumePercentForY(0));
-    try std.testing.expectEqual(@as(u8, 100), volumePercentForY(track.y));
-    try std.testing.expectEqual(@as(u8, 0), volumePercentForY(track.y + track.h));
-    try std.testing.expectEqual(@as(u8, 0), volumePercentForY(1000));
-    try std.testing.expectEqual(@as(u8, 50), volumePercentForY(track.y + @divTrunc(track.h, 2)));
+    const layout: config.VolumeConfig = .{};
+    const track = trackRect(&layout);
+    try std.testing.expectEqual(@as(u8, 100), volumePercentForY(&layout, 0));
+    try std.testing.expectEqual(@as(u8, 100), volumePercentForY(&layout, track.y));
+    try std.testing.expectEqual(@as(u8, 0), volumePercentForY(&layout, track.y + track.h));
+    try std.testing.expectEqual(@as(u8, 0), volumePercentForY(&layout, 1000));
+    try std.testing.expectEqual(@as(u8, 50), volumePercentForY(&layout, track.y + @divTrunc(track.h, 2)));
 }

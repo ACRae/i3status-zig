@@ -20,6 +20,7 @@ day-to-day loop.
 | M5 | Polish, packaging, release | CLI/config/errors, live bar check, `nix build` clean, README/docs, tag | planned |
 | M6 | Native popup widgets | Native layer-shell calendar replaces gsimplecal; sound left-click opens vertical slider volume widget, right-click pavucontrol; runtime Pango/Cairo text matching bar; hard edges | **done** (live tested) |
 | M7 | Centered bar item | `.centered = true` allowed on at most one block; rendered at exact horizontal output centre via top-anchored layer-shell surface; clicks/popups work | **done** (live tested) |
+| M8 | Configurable presentation | `.popups` colors/background, calendar layout + week start, volume sink + geometry; bar colors/metrics read from sway bar config; thresholds centralized | **done** (live tested) |
 
 ## M0 — Repo scaffold and handover docs (done)
 
@@ -141,6 +142,18 @@ Deliverables implemented and live-tested:
   click geometry centred on the output so calendar popups open under the centered item.
 * `src/main.zig`: centered states are skipped in the right-aligned status array and updated via
   the centered manager on refresh; its Wayland fd is polled alongside stdin/sway/popup fds.
+
+## M8 — Configurable presentation (done)
+
+* `config.popups`: `background` (null = sway `GET_BAR_CONFIG` background), `surface`,
+  `surface_alt`, `border`, `calendar` layout (`width`, `height`, margins, header/weekday/grid,
+  cells, `week_start`), `volume` layout (`sink`, sizes, rail, knob positions).
+* `src/sway.zig`: `BarInfo` parses font, background/statusline colors, bar height and edge
+  padding from `GET_BAR_CONFIG`; popup/centered managers use config overrides + sway values.
+* `src/volume/volume.zig` uses the configured sink (`popups.volume.sink` → sound block
+  `sink` → `@DEFAULT_AUDIO_SINK@`) and configured geometry.
+* `src/calendar/calendar.zig` uses configured geometry and Sunday/Monday week start.
+* `src/blocks.zig` uses shared effective threshold helpers from `config.zig` (CPU/disk/battery).
 
 ## M5 — Polish, packaging, release
 

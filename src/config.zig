@@ -67,6 +67,48 @@ pub const Theme = struct {
 
 pub const default_font = "JetBrainsMono Nerd Font 10.5";
 
+pub const WeekStart = enum { monday, sunday };
+
+pub const CalendarConfig = struct {
+    width: i32 = 216,
+    height: i32 = 206,
+    margin: i32 = 10,
+    header_y: i32 = 10,
+    header_h: i32 = 20,
+    weekday_y: i32 = 34,
+    grid_y: i32 = 52,
+    cell_w: i32 = 28,
+    cell_h: i32 = 24,
+    grid_x: i32 = 10,
+    week_start: WeekStart = .monday,
+};
+
+pub const VolumeConfig = struct {
+    /// PipeWire sink for the volume popup; when null, uses the sound block's
+    /// `sink` if configured, else `@DEFAULT_AUDIO_SINK@`.
+    sink: ?[]const u8 = null,
+    width: i32 = 72,
+    height: i32 = 210,
+    rail_width: i32 = 4,
+    rail_y: i32 = 52,
+    rail_h: i32 = 146,
+    knob_width: i32 = 20,
+    knob_height: i32 = 8,
+    title_y: i32 = 10,
+    percent_y: i32 = 28,
+};
+
+pub const PopupsConfig = struct {
+    /// Popup/centered background; null uses the sway bar background from
+    /// GET_BAR_CONFIG, falling back to #1e1e2e.
+    background: ?[]const u8 = null,
+    surface: []const u8 = "#313244",
+    surface_alt: []const u8 = "#45475a",
+    border: []const u8 = "#585b70",
+    calendar: CalendarConfig = .{},
+    volume: VolumeConfig = .{},
+};
+
 pub const Config = struct {
     bar_height: i32 = 25,
     bar_gap: i32 = 4,
@@ -77,6 +119,7 @@ pub const Config = struct {
     /// (GET_BAR_CONFIG), falling back to `default_font`.
     font: ?[]const u8 = null,
     theme: Theme = .{},
+    popups: PopupsConfig = .{},
     blocks: []const BlockConfig = &default_blocks,
 };
 
@@ -166,6 +209,33 @@ pub fn defaultValueWidth(kind: Kind) u32 {
         .keyboard => 36,
         .time => 148, // fits " Sat 19/12 17:36 " (~143px)
     };
+}
+
+pub const Thresholds = struct {
+    info: ?f64 = null,
+    warning: ?f64 = null,
+    critical: ?f64 = null,
+};
+
+pub fn defaultThresholds(kind: Kind) Thresholds {
+    return switch (kind) {
+        .cpu => .{ .info = 20, .warning = 60, .critical = 90 },
+        .disk => .{ .info = 80, .warning = 90, .critical = 95 },
+        .battery => .{ .warning = 20, .critical = 10 },
+        else => .{},
+    };
+}
+
+pub fn effectiveInfo(cfg: *const BlockConfig) ?f64 {
+    return cfg.info orelse defaultThresholds(cfg.kind).info;
+}
+
+pub fn effectiveWarning(cfg: *const BlockConfig) ?f64 {
+    return cfg.warning orelse defaultThresholds(cfg.kind).warning;
+}
+
+pub fn effectiveCritical(cfg: *const BlockConfig) ?f64 {
+    return cfg.critical orelse defaultThresholds(cfg.kind).critical;
 }
 
 pub fn parseZon(gpa: std.mem.Allocator, arena: std.mem.Allocator, source: [:0]const u8) !Config {
@@ -275,4 +345,34 @@ test "centered block is optional and unique" {
         \\}
     ;
     try std.testing.expectError(error.InvalidConfig, parseZon(gpa, arena_inst.allocator(), two));
+}
+
+test "popup config parses colors, calendar and volume layouts" {
+    const gpa = std.testing.allocator;
+    var arena_inst = std.heap.ArenaAllocator.init(gpa);
+    defer arena_inst.deinit();
+    const source: [:0]const u8 =
+        \\.{
+        \\    .popups = .{
+        \\        .background = "#111111",
+        \\        .surface = "#222222",
+        \\        .surface_alt = "#333333",
+        \\        .border = "#444444",
+        \\        .calendar = .{ .width = 240, .height = 220, .week_start = .sunday },
+        \\        .volume = .{ .sink = "sink_1", .width = 80, .height = 190, .rail_width = 6, .rail_h = 120 },
+        \\    },
+        \\}
+    ;
+    const cfg = try parseZon(gpa, arena_inst.allocator(), source);
+    try std.testing.expectEqualStrings("#111111", cfg.popups.background.?);
+    try std.testing.expectEqualStrings("#222222", cfg.popups.surface);
+    try std.testing.expectEqualStrings("#444444", cfg.popups.border);
+    try std.testing.expectEqual(@as(i32, 240), cfg.popups.calendar.width);
+    try std.testing.expectEqual(WeekStart.sunday, cfg.popups.calendar.week_start);
+    try std.testing.expectEqualStrings("sink_1", cfg.popups.volume.sink.?);
+    try std.testing.expectEqual(@as(i32, 6), cfg.popups.volume.rail_width);
+    try std.testing.expectEqual(@as(i32, 120), cfg.popups.volume.rail_h);
+    // Defaults remain for unspecified blocks/fields.
+    try std.testing.expectEqual(@as(i32, 20), cfg.popups.volume.knob_width);
+    try std.testing.expectEqual(@as(usize, 6), cfg.blocks.len);
 }

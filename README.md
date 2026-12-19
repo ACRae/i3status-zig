@@ -108,6 +108,14 @@ All fields are optional; missing fields use the defaults below.
         .critical_bg = "#f38ba8",
         .state_fg = "#1e1e2e",
     },
+    .popups = .{
+        .background = null,
+        .surface = "#313244",
+        .surface_alt = "#45475a",
+        .border = "#585b70",
+        .calendar = .{ .width = 216, .height = 206, .week_start = .monday },
+        .volume = .{ .sink = null, .width = 72, .height = 210, .rail_width = 4, .knob_width = 20, .knob_height = 8 },
+    },
     .blocks = .{
         .{
             .kind = .cpu,
@@ -145,10 +153,16 @@ All fields are optional; missing fields use the defaults below.
 }
 ```
 
-Top-level fields: `bar_height`, `bar_gap`, `popup_margin`, `edge_padding`, `theme`, `blocks`,
-and optional `font`. By default native popup text uses the running sway bar's font, read via
-sway IPC (`GET_BAR_CONFIG`), falling back to `JetBrainsMono Nerd Font 10.5`; setting `font`
-overrides it.
+Top-level fields: `bar_height`, `bar_gap`, `popup_margin`, `edge_padding`, `theme`,
+`popups`, `blocks`, and optional `font`. By default native popup text uses the running sway
+bar's font, read via sway IPC (`GET_BAR_CONFIG`), falling back to
+`JetBrainsMono Nerd Font 10.5`; setting `font` overrides it.
+
+`popups` configures the native widgets and centered item: `background` (null = sway bar
+background from `GET_BAR_CONFIG`, fallback `#1e1e2e`), `surface`/`surface_alt`/`border`
+(Catppuccin surface colors), `calendar` (width, height, margins, header/weekday/grid/cell
+geometry, `week_start = .monday` or `.sunday`), and `volume` (`sink` — null uses the sound
+block's `sink` or `@DEFAULT_AUDIO_SINK@` — plus width, height, slim rail and knob geometry).
 
 Per-block fields: `kind`, `name`, `instance`, `interval_ms`, `icon`, `icon_width`,
 `value_width`, `min_width`, `text_align` (`.left`/`.center`/`.right`; emitted as the i3bar

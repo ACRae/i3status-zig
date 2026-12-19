@@ -50,7 +50,7 @@ controller) are implemented directly over layer-shell/wl_shm with no C dependenc
 
 ```
 src/main.zig        entry point: CLI, config load, signals, event loop, stdin click pump
-src/config.zig      ZON configuration parsing, defaults, theme/icons
+src/config.zig      ZON config parsing: defaults, theme/icons, popups/calendar/volume layout
 src/protocol.zig    i3bar header/array framing, block JSON, click-event parsing
 src/blocks.zig      cpu, memory, net, sound, keyboard layout, time, battery, disk, weather
 src/sway.zig        direct sway IPC client (SWAYSOCK): inputs, subscribe input, outputs/tree, commands

@@ -188,7 +188,7 @@ pub const BlockState = struct {
         self.have_cpu = true;
         self.setValueFmt("{d}%", .{percent});
         const v: f64 = @floatFromInt(percent);
-        self.state = stateAtLeast(v, self.cfg.info orelse 20, self.cfg.warning orelse 60, self.cfg.critical orelse 90);
+        self.state = stateAtLeast(v, config.effectiveInfo(self.cfg), config.effectiveWarning(self.cfg), config.effectiveCritical(self.cfg));
     }
 
     fn refreshMemory(self: *BlockState, io: Io, gpa: std.mem.Allocator) void {
@@ -204,7 +204,7 @@ pub const BlockState = struct {
         const used_s = formatBytes(used, &used_buf);
         const total_s = formatBytes(info.total, &total_buf);
         self.setValueFmt("{s}/{s}({d}%)", .{ used_s, total_s, pct });
-        self.state = stateAtLeast(@floatFromInt(pct), self.cfg.info, self.cfg.warning, self.cfg.critical);
+        self.state = stateAtLeast(@floatFromInt(pct), config.effectiveInfo(self.cfg), config.effectiveWarning(self.cfg), config.effectiveCritical(self.cfg));
     }
 
     fn refreshNet(self: *BlockState, io: Io, gpa: std.mem.Allocator) void {
@@ -321,7 +321,7 @@ pub const BlockState = struct {
             self.setIcon("\u{f240}");
         }
         self.setValueFmt("{d}%", .{info.percent});
-        self.state = stateLow(@floatFromInt(info.percent), self.cfg.warning orelse 20, self.cfg.critical orelse 10);
+        self.state = stateLow(@floatFromInt(info.percent), config.effectiveWarning(self.cfg), config.effectiveCritical(self.cfg));
     }
 
     fn refreshDisk(self: *BlockState, io: Io, gpa: std.mem.Allocator) void {
@@ -331,7 +331,7 @@ pub const BlockState = struct {
         defer gpa.free(out);
         const pct = parseDfPercent(out) orelse return;
         self.setValueFmt("{d}%", .{pct});
-        self.state = stateAtLeast(@floatFromInt(pct), self.cfg.info orelse 80, self.cfg.warning orelse 90, self.cfg.critical orelse 95);
+        self.state = stateAtLeast(@floatFromInt(pct), config.effectiveInfo(self.cfg), config.effectiveWarning(self.cfg), config.effectiveCritical(self.cfg));
     }
 
     fn refreshWeather(self: *BlockState) void {

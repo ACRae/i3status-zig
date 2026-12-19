@@ -176,21 +176,61 @@ pub fn parseFirstBarId(allocator: std.mem.Allocator, json: []const u8) !?[]const
     return first.string;
 }
 
-/// Extracts the Pango font description from a GET_BAR_CONFIG reply object.
-/// Returns an owned string allocated with `allocator`.
-pub fn parseBarFont(allocator: std.mem.Allocator, json: []const u8) !?[]u8 {
+pub const BarInfo = struct {
+    font: ?[]u8 = null,
+    background: ?[]u8 = null,
+    statusline: ?[]u8 = null,
+    bar_height: ?i32 = null,
+    status_edge_padding: ?i32 = null,
+
+    pub fn deinit(self: *BarInfo, allocator: std.mem.Allocator) void {
+        if (self.font) |v| allocator.free(v);
+        if (self.background) |v| allocator.free(v);
+        if (self.statusline) |v| allocator.free(v);
+        self.* = .{};
+    }
+};
+
+fn dupeStringValue(allocator: std.mem.Allocator, value: std.json.Value) !?[]u8 {
+    if (value != .string or value.string.len == 0) return null;
+    return try allocator.dupe(u8, value.string);
+}
+
+/// Extracts the bar font/colors/metrics from a GET_BAR_CONFIG reply object.
+pub fn parseBarInfo(allocator: std.mem.Allocator, json: []const u8) !?BarInfo {
     var arena_inst = std.heap.ArenaAllocator.init(allocator);
     defer arena_inst.deinit();
     const parsed = try std.json.parseFromSlice(std.json.Value, arena_inst.allocator(), json, .{});
     if (parsed.value != .object) return null;
-    const font_value = parsed.value.object.get("font") orelse return null;
-    if (font_value != .string or font_value.string.len == 0) return null;
-    return try allocator.dupe(u8, font_value.string);
+    const obj = parsed.value.object;
+    var info: BarInfo = .{};
+    errdefer info.deinit(allocator);
+    if (obj.get("font")) |v| info.font = try dupeStringValue(allocator, v);
+    if (obj.get("colors")) |colors_v| {
+        if (colors_v == .object) {
+            const colors = colors_v.object;
+            if (colors.get("background")) |v| info.background = try dupeStringValue(allocator, v);
+            if (colors.get("statusline")) |v| info.statusline = try dupeStringValue(allocator, v);
+        }
+    }
+    if (obj.get("bar_height")) |v| {
+        if (v == .integer) info.bar_height = @intCast(v.integer);
+    }
+    if (obj.get("status_edge_padding")) |v| {
+        if (v == .integer) info.status_edge_padding = @intCast(v.integer);
+    }
+    if (info.font == null and info.background == null and info.statusline == null and
+        info.bar_height == null and info.status_edge_padding == null)
+    {
+        info.deinit(allocator);
+        return null;
+    }
+    return info;
 }
 
-/// Reads the first configured sway bar's font via GET_BAR_CONFIG.
-/// Returns null when no sway bar/socket is available. Caller owns result.
-pub fn getBarFont(gpa: std.mem.Allocator, io: Io, socket_path: []const u8) !?[]u8 {
+/// Reads the first configured sway bar's font, colors and metrics via
+/// GET_BAR_CONFIG. Returns null when no sway bar/socket is available.
+pub fn getBarInfo(gpa: std.mem.Allocator, io: Io, socket_path: []const u8) !?BarInfo {
     const list = try request(gpa, io, socket_path, msg_get_bar_config, "", 500);
     defer gpa.free(list);
     var arena_inst = std.heap.ArenaAllocator.init(gpa);
@@ -198,7 +238,7 @@ pub fn getBarFont(gpa: std.mem.Allocator, io: Io, socket_path: []const u8) !?[]u
     const bar_id = (try parseFirstBarId(arena_inst.allocator(), list)) orelse return null;
     const config_json = try request(gpa, io, socket_path, msg_get_bar_config, bar_id, 500);
     defer gpa.free(config_json);
-    return parseBarFont(gpa, config_json) catch null;
+    return parseBarInfo(gpa, config_json) catch null;
 }
 
 // --- keyboard layout helpers ------------------------------------------------------
@@ -521,7 +561,7 @@ test "focused output lookup" {
     try std.testing.expectEqual(@as(i32, 1440), rect.height);
 }
 
-test "GET_BAR_CONFIG font parsing" {
+test "GET_BAR_CONFIG font, colors and metrics parsing" {
     const gpa = std.testing.allocator;
     var arena_inst = std.heap.ArenaAllocator.init(gpa);
     defer arena_inst.deinit();
@@ -530,11 +570,17 @@ test "GET_BAR_CONFIG font parsing" {
     try std.testing.expectEqualStrings("bar-0", id);
 
     const cfg_json =
-        \\{ "id": "bar-0", "font": "JetBrainsMono Nerd Font 10.5", "bar_height": 25 }
+        \\{ "id": "bar-0", "font": "JetBrainsMono Nerd Font 10.5", "bar_height": 25,
+        \\  "status_edge_padding": 8,
+        \\  "colors": { "background": "#1e1e2eff", "statusline": "#cdd6f4ff" } }
     ;
-    const font = (try parseBarFont(gpa, cfg_json)).?;
-    defer gpa.free(font);
-    try std.testing.expectEqualStrings("JetBrainsMono Nerd Font 10.5", font);
-    try std.testing.expect((try parseBarFont(gpa, "{}")) == null);
+    var info = (try parseBarInfo(gpa, cfg_json)).?;
+    defer info.deinit(gpa);
+    try std.testing.expectEqualStrings("JetBrainsMono Nerd Font 10.5", info.font.?);
+    try std.testing.expectEqualStrings("#1e1e2eff", info.background.?);
+    try std.testing.expectEqualStrings("#cdd6f4ff", info.statusline.?);
+    try std.testing.expectEqual(@as(?i32, 25), info.bar_height);
+    try std.testing.expectEqual(@as(?i32, 8), info.status_edge_padding);
+    try std.testing.expect((try parseBarInfo(gpa, "{}")) == null);
     try std.testing.expect((try parseFirstBarId(arena_inst.allocator(), "[]")) == null);
 }

@@ -56,7 +56,23 @@ pub const Palette = struct {
     accent: Rgb = .{ .r = 0x89, .g = 0xb4, .b = 0xfa },
 
     pub fn fromTheme(theme: *const config.Theme) Palette {
+        const defaults: config.PopupsConfig = .{};
+        return fromConfig(theme, &defaults, null);
+    }
+
+    pub fn fromConfig(theme: *const config.Theme, popups: *const config.PopupsConfig, bar_background: ?[]const u8) Palette {
+        const base_default = Rgb{ .r = 0x1e, .g = 0x1e, .b = 0x2e };
+        const base = if (popups.background) |bg|
+            colorOr(bg, base_default)
+        else if (bar_background) |bg|
+            colorOr(bg, base_default)
+        else
+            base_default;
         return .{
+            .base = base,
+            .surface0 = colorOr(popups.surface, .{ .r = 0x31, .g = 0x32, .b = 0x44 }),
+            .surface1 = colorOr(popups.surface_alt, .{ .r = 0x45, .g = 0x47, .b = 0x5a }),
+            .surface2 = colorOr(popups.border, .{ .r = 0x58, .g = 0x5b, .b = 0x70 }),
             .text = colorOr(theme.foreground, .{ .r = 0xcd, .g = 0xd6, .b = 0xf4 }),
             .state_text = colorOr(theme.state_fg, .{ .r = 0x1e, .g = 0x1e, .b = 0x2e }),
             .accent = colorOr(theme.info_bg, .{ .r = 0x89, .g = 0xb4, .b = 0xfa }),
@@ -127,4 +143,10 @@ test "palette parses config colors and falls back" {
 
     const p2 = Palette.fromTheme(&.{ .foreground = "bad", .info_bg = "#", .state_fg = "" });
     try std.testing.expectEqual(@as(u8, 0xcd), p2.text.r);
+
+    const popups: config.PopupsConfig = .{ .surface = "#010203", .border = "#040506" };
+    const p3 = Palette.fromConfig(&.{}, &popups, "#0a0b0cff");
+    try std.testing.expectEqual(@as(u8, 0x0a), p3.base.r);
+    try std.testing.expectEqual(@as(u8, 0x02), p3.surface0.g);
+    try std.testing.expectEqual(@as(u8, 0x06), p3.surface2.b);
 }

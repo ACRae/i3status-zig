@@ -169,7 +169,7 @@ fn makePopupRequest(
     center_local: ?f64,
 ) ?popup.Request {
     const output = focusedOutput(io, gpa, env) orelse return null;
-    const size = popup.widgetSize(kind);
+    const size = popup.widgetSize(kind, cfg);
     const w = size.width;
     const h = size.height;
     const pos = calendarPosition(
