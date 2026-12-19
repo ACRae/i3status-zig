@@ -32,7 +32,8 @@ fn readSmallFile(io: Io, gpa: std.mem.Allocator, path: []const u8, limit: usize)
 
 pub fn isRealFilesystem(fstype: []const u8) bool {
     const allowed = [_][]const u8{
-        "ext2", "ext3", "ext4", "xfs", "btrfs", "vfat", "exfat", "ntfs", "ntfs3", "f2fs",
+        "ext2",    "ext3", "ext4", "xfs", "btrfs", "vfat", "exfat", "ntfs", "ntfs3", "f2fs",
+        "iso9660", "udf",
     };
     for (allowed) |fs| {
         if (std.mem.eql(u8, fstype, fs)) return true;
@@ -148,6 +149,23 @@ pub const Widget = struct {
         return .{ .r = color.r, .g = color.g, .b = color.b };
     }
 
+    fn fitText(canvas: *ui.Canvas, text: []const u8, max_w: i32, out: []u8) []const u8 {
+        if (max_w <= 0) return "";
+        if (canvas.measureText(text).width <= max_w) return text;
+        const ellipsis = "...";
+        const ell_w = canvas.measureText(ellipsis).width;
+        var n = text.len;
+        while (n > 0) : (n -= 1) {
+            if (canvas.measureText(text[0..n]).width + ell_w <= max_w) break;
+        }
+        while (n > 0 and (text[n - 1] & 0xC0) == 0x80) n -= 1;
+        const total = @min(out.len, n + ellipsis.len);
+        if (total <= ellipsis.len) return ellipsis[0..@min(ellipsis.len, out.len)];
+        @memcpy(out[0 .. total - ellipsis.len], text[0 .. total - ellipsis.len]);
+        @memcpy(out[total - ellipsis.len .. total], ellipsis[0..@min(ellipsis.len, total)]);
+        return out[0..total];
+    }
+
     pub fn render(self: *const Widget, canvas: *ui.Canvas, palette: ui.Palette) void {
         const layout = &self.layout;
         const widget_size = self.size();
@@ -177,9 +195,12 @@ pub const Widget = struct {
             if (num_w > max_num_w) max_num_w = num_w;
         }
 
-        const bar_left = layout.margin + max_name_w + layout.name_gap;
+        const min_bar_w: i32 = 24;
         const numbers_left = layout.width - layout.margin - max_num_w;
-        const bar_w = @max(@as(i32, 24), numbers_left - layout.numbers_gap - bar_left);
+        const name_available = @max(@as(i32, 0), numbers_left - layout.numbers_gap - min_bar_w - layout.name_gap - layout.margin);
+        const name_col_w = @min(max_name_w, name_available);
+        const bar_left = layout.margin + name_col_w + layout.name_gap;
+        const bar_w = @max(min_bar_w, numbers_left - layout.numbers_gap - bar_left);
 
         const text_color = rgba(palette.text);
         i = 0;
@@ -187,11 +208,13 @@ pub const Widget = struct {
             const e = &self.entries[i];
             const row_y = layout.margin + @as(i32, @intCast(i)) * layout.row_height;
 
-            const name_ext = canvas.measureText(e.name());
+            var name_buf: [132]u8 = undefined;
+            const name_text = fitText(canvas, e.name(), name_col_w, &name_buf);
+            const name_ext = canvas.measureText(name_text);
             const num_ext = canvas.measureText(num_slices[i]);
             const name_y = row_y + @divTrunc(layout.row_height - name_ext.height, 2);
             const num_y = row_y + @divTrunc(layout.row_height - num_ext.height, 2);
-            canvas.drawTextAt(@floatFromInt(layout.margin), @floatFromInt(name_y), e.name(), text_color);
+            canvas.drawTextAt(@floatFromInt(layout.margin), @floatFromInt(name_y), name_text, text_color);
             canvas.drawTextAt(@floatFromInt(layout.width - layout.margin - num_ext.width), @floatFromInt(num_y), num_slices[i], text_color);
 
             const bar_x = bar_left;
@@ -209,6 +232,8 @@ pub const Widget = struct {
 test "disk filesystem filter and mount unescape" {
     try std.testing.expect(isRealFilesystem("ext4"));
     try std.testing.expect(isRealFilesystem("ntfs3"));
+    try std.testing.expect(isRealFilesystem("iso9660"));
+    try std.testing.expect(isRealFilesystem("udf"));
     try std.testing.expect(!isRealFilesystem("tmpfs"));
     try std.testing.expect(!isRealFilesystem("proc"));
     var buf: [128]u8 = undefined;

@@ -246,9 +246,10 @@ opens centred beneath it. Multi-output anchoring uses the focused output (same v
 
 ### Disk usage popup (`.{ .widget = .disk }`)
 
-The disk popup lists local real filesystems (ext/xfs/btrfs/vfat/exfat/ntfs/f2fs) with one
-row each: mountpoint name on the left, a horizontal usage bar in the middle, and
-`used/total percent` numbers on the right. Bind mounts and duplicate devices are skipped, so
+The disk popup lists local real filesystems (ext/xfs/btrfs/vfat/exfat/ntfs/f2fs/iso9660/udf)
+with one row each: mountpoint name on the left (ellipsized if needed to keep the usage bar
+and numbers readable), a horizontal usage bar in the middle, and `used/total percent`
+numbers on the right. Bind mounts and duplicate devices are skipped, so
 `/nix/store` (same ext4 device as `/`) is not listed separately.
 
 ### Battery popup (`.{ .widget = .battery }`)

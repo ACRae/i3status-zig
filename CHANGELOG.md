@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Include mounted `iso9660`/`udf` filesystems in the disk popup (e.g. a mounted SD card/USB
+  ISO partition), and ellipsize long mountpoint names so they never overlap the usage bar or
+  numbers.
+
 ## v0.1.5 — 2026-12-19
 
 - Redesign the removable-storage popup: add a `Removable storage` title bar and show each
