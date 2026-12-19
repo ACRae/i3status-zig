@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.5 — 2026-12-19
 
 - Redesign the removable-storage popup: add a `Removable storage` title bar and show each
   partition as a three-line tree row (name, size/filesystem, full mount path or `Unmounted`)

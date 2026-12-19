@@ -17,7 +17,7 @@ day-to-day loop.
 | M2 | Keyboard-layout block (sway IPC) | PT/US code follows `xkb_layout`/active layout without `sway-kb-label`; click switches layout | **done** |
 | M3 | Core blocks and theme parity | cpu, memory, net, sound, time with Catppuccin/Nerd Font look matching current bar | **done** |
 | M4 | Fixed widths, click geometry, calendar | No layout shift on mute/CPU 100%; `calendar` anchored from native click geometry; proxy removed | **done** (live bar verified; old helper scripts remain on disk, unreferenced) |
-| M5 | Polish, packaging, release | CLI/config/errors, live bar check, `nix build` clean, README/docs, tag | **done** (v0.1.0 + v0.1.1 + v0.1.2 + v0.1.3 + v0.1.4 tagged) |
+| M5 | Polish, packaging, release | CLI/config/errors, live bar check, `nix build` clean, README/docs, tag | **done** (v0.1.0 + v0.1.1 + v0.1.2 + v0.1.3 + v0.1.4 + v0.1.5 tagged) |
 | M6 | Native popup widgets | Native layer-shell calendar replaces gsimplecal; sound left-click opens vertical slider volume widget, right-click pavucontrol; runtime Pango/Cairo text matching bar; hard edges | **done** (live tested) |
 | M7 | Centered bar item | `.centered = true` allowed on at most one block; rendered at exact horizontal output centre via top-anchored layer-shell surface; clicks/popups work | **done** (live tested) |
 | M8 | Configurable presentation | `.widgets` colors/background, calendar layout + week start, volume sink + geometry; bar colors/metrics read from sway bar config; thresholds centralized | **done** (live tested) |
@@ -218,7 +218,8 @@ native surfaces. Patch release `v0.1.2` removes the hardcoded keyboard-layout di
 table; layout codes come from `xkb_layout` directives fetched via `GET_CONFIG` (file
 fallback). Patch release `v0.1.3` makes external click commands single-instance per command
 string via an advisory `flock` lock held for the command's lifetime. Release `v0.1.4` adds the
-removable-storage block and tree popup widget (M11).
+removable-storage block and tree popup widget (M11). Patch release `v0.1.5` redesigns the
+removable popup with full mount paths and auto-closes it after ejecting the last device.
 
 ## Deferred work / TODO
 

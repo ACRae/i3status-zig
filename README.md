@@ -22,14 +22,15 @@ status line) and is out of scope.
 
 ## Status
 
-**v0.1.4** — all milestones M0–M11 are implemented and live-tested in swaybar: the i3bar
+**v0.1.5** — all milestones M0–M11 are implemented and live-tested in swaybar: the i3bar
 protocol loop, keyboard layout over direct sway IPC, core blocks, fixed-width slots, click
 geometry and built-in actions, a unique centered bar item, native layer-shell widgets
 (calendar, volume, disk, battery, Wi-Fi), configurable presentation and HTTP weather, and
 hover feedback. v0.1.1 limits hover highlighting to interactive items and sets cursor shapes
 explicitly on native surfaces; v0.1.2 makes keyboard layout codes config-driven with no
 hardcoded language-name fallback; v0.1.3 makes external click actions single-instance per
-command; v0.1.4 adds the removable-storage block and tree popup widget. See
+command; v0.1.4 adds the removable-storage block and tree popup widget; v0.1.5 redesigns the
+popup with full mount paths and auto-closes it after ejecting the last device. See
 [CHANGELOG.md](CHANGELOG.md), [doc/plan.md](doc/plan.md),
 [doc/milestones.md](doc/milestones.md), [doc/protocols.md](doc/protocols.md) and the
 [handover notes](doc/handover.md).
