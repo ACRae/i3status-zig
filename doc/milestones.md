@@ -18,7 +18,7 @@ day-to-day loop.
 | M3 | Core blocks and theme parity | cpu, memory, net, sound, time with Catppuccin/Nerd Font look matching current bar | **done** |
 | M4 | Fixed widths, click geometry, calendar | No layout shift on mute/CPU 100%; `calendar` anchored from native click geometry; proxy removed | **done** (live bar verified; old helper scripts remain on disk, unreferenced) |
 | M5 | Polish, packaging, release | CLI/config/errors, live bar check, `nix build` clean, README/docs, tag | planned |
-| M6 | Native popup widgets | Native layer-shell calendar replaces gsimplecal; sound left-click opens vertical slider volume widget, right-click pavucontrol; antialiased bitmap font; hard edges | **done** (live tested) |
+| M6 | Native popup widgets | Native layer-shell calendar replaces gsimplecal; sound left-click opens vertical slider volume widget, right-click pavucontrol; runtime Pango/Cairo text matching bar; hard edges | **done** (live tested) |
 
 ## M0 — Repo scaffold and handover docs (done)
 
@@ -118,8 +118,9 @@ Deliverables implemented and live-tested:
 * `src/popup.zig`: native calendar (month grid, today highlight, prev/next, title reset,
   Monday start, Esc/click-outside/toggle close) and native vertical volume controller (slim
   4px rail, rectangular knob, click/drag sets default sink via `wpctl`, unmutes, updates bar).
-* `src/font_data.zig`: embedded 9x18 antialiased alpha glyphs rasterized from JetBrains Mono
-  Nerd Font 12px (SIL OFL 1.1); text blends over widget colors.
+* `src/text.zig`: runtime Pango/Cairo text rendering with swaybar's font description
+  (`JetBrainsMono Nerd Font 10.5`) and options (SUBPIXEL RGB antialias, fractional glyph
+  positions, single-paragraph layout); system Pango/Cairo linked via build.zig.
 * Hard-edged rectangles only (square corners, slim vertical rail). Default clicks: sound
   left-click opens volume widget, sound right-click runs `pavucontrol`; time left-click opens
   calendar.

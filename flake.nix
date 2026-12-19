@@ -1,5 +1,5 @@
 {
-  description = "i3status-zig — minimal i3bar status generator for swaybar, in pure Zig";
+  description = "i3status-zig — minimal i3bar status generator for swaybar";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -18,7 +18,8 @@
           inherit (self) version;
           src = self;
 
-          nativeBuildInputs = [ pkgs.zig.hook ];
+          nativeBuildInputs = [ pkgs.zig.hook pkgs.pkg-config ];
+          buildInputs = [ pkgs.pango pkgs.cairo pkgs.glib ];
           zigBuildFlags = [ "-Doptimize=ReleaseSafe" ];
           zigCheckFlags = [ "-Doptimize=ReleaseSafe" ];
 
@@ -33,7 +34,7 @@
       });
 
       devShells = forAllSystems (pkgs: {
-        default = pkgs.mkShell { packages = [ pkgs.zig ]; };
+        default = pkgs.mkShell { packages = [ pkgs.zig pkgs.pkg-config pkgs.pango pkgs.cairo pkgs.glib ]; };
       });
     };
 }

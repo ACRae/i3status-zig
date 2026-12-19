@@ -9,7 +9,7 @@ const linux = std.os.linux;
 const config = @import("config.zig");
 const blocks = @import("blocks.zig");
 const wayland = @import("wayland.zig");
-const font = @import("font_data.zig");
+const pango_text = @import("text.zig");
 
 pub const Kind = enum { calendar, volume };
 
@@ -132,11 +132,7 @@ const weekday_names = [_][]const u8{ "Mo", "Tu", "We", "Th", "Fr", "Sa", "Su" };
 
 // --- colors / canvas --------------------------------------------------------------
 
-pub const Rgb = struct {
-    r: u8,
-    g: u8,
-    b: u8,
-};
+pub const Rgb = pango_text.Rgb;
 
 pub fn parseHexColor(text: []const u8) ?Rgb {
     var s = std.mem.trim(u8, text, " \t\r\n");
@@ -172,79 +168,43 @@ pub const Palette = struct {
 };
 
 const Canvas = struct {
-    pixels: [*]u32,
+    context: pango_text.Context,
     width: i32,
     height: i32,
 
-    fn fill(self: Canvas, color: Rgb) void {
-        const v: u32 = (@as(u32, color.r) << 16) | (@as(u32, color.g) << 8) | color.b;
-        var i: usize = 0;
-        const count: usize = @intCast(self.width * self.height);
-        while (i < count) : (i += 1) self.pixels[i] = v;
+    fn init(pixels: [*]u8, width: i32, height: i32) !Canvas {
+        return .{
+            .context = try pango_text.Context.init(pixels, width, height, width * 4),
+            .width = width,
+            .height = height,
+        };
     }
 
-    fn fillRect(self: Canvas, x: i32, y: i32, w: i32, h: i32, color: Rgb) void {
-        var y0 = @max(y, 0);
-        const y1 = @min(y + h, self.height);
-        const x0 = @max(x, 0);
-        const x1 = @min(x + w, self.width);
-        if (x0 >= x1 or y0 >= y1) return;
-        const v: u32 = (@as(u32, color.r) << 16) | (@as(u32, color.g) << 8) | color.b;
-        while (y0 < y1) : (y0 += 1) {
-            var px = x0;
-            const row: usize = @intCast(y0 * self.width);
-            while (px < x1) : (px += 1) {
-                self.pixels[row + @as(usize, @intCast(px))] = v;
-            }
-        }
+    fn deinit(self: *Canvas) void {
+        self.context.deinit();
     }
 
-    fn frameRect(self: Canvas, r: Rect, color: Rgb) void {
+    fn fill(self: *Canvas, color: Rgb) void {
+        self.context.fill(color);
+    }
+
+    fn fillRect(self: *Canvas, x: i32, y: i32, w: i32, h: i32, color: Rgb) void {
+        self.context.fillRect(x, y, w, h, color);
+    }
+
+    fn frameRect(self: *Canvas, r: Rect, color: Rgb) void {
         self.fillRect(r.x, r.y, r.w, 1, color);
         self.fillRect(r.x, r.y + r.h - 1, r.w, 1, color);
         self.fillRect(r.x, r.y, 1, r.h, color);
         self.fillRect(r.x + r.w - 1, r.y, 1, r.h, color);
     }
 
-    fn blendPixel(self: Canvas, x: i32, y: i32, color: Rgb, alpha: u8) void {
-        if (x < 0 or y < 0 or x >= self.width or y >= self.height) return;
-        const idx = @as(usize, @intCast(y)) * @as(usize, @intCast(self.width)) + @as(usize, @intCast(x));
-        const dst = self.pixels[idx];
-        const dr: u32 = (dst >> 16) & 0xff;
-        const dg: u32 = (dst >> 8) & 0xff;
-        const db: u32 = dst & 0xff;
-        const a: u32 = alpha;
-        const inv: u32 = 255 - a;
-        const r = (@as(u32, color.r) * a + dr * inv + 127) / 255;
-        const g = (@as(u32, color.g) * a + dg * inv + 127) / 255;
-        const b = (@as(u32, color.b) * a + db * inv + 127) / 255;
-        self.pixels[idx] = (r << 16) | (g << 8) | b;
+    fn drawText(self: *Canvas, x: i32, y: i32, value: []const u8, color: Rgb) void {
+        self.context.drawText(@floatFromInt(x), @floatFromInt(y), value, color);
     }
 
-    fn drawText(self: Canvas, x: i32, y: i32, text: []const u8, color: Rgb) void {
-        var cursor = x;
-        for (text) |ch| {
-            if (ch >= font.first_ascii and ch < font.first_ascii + font.glyph_count) {
-                const idx: usize = ch - font.first_ascii;
-                const glyph = font.glyphs[idx];
-                var gy: usize = 0;
-                while (gy < font.cell_height) : (gy += 1) {
-                    var gx: usize = 0;
-                    while (gx < font.cell_width) : (gx += 1) {
-                        const alpha = glyph[gy][gx];
-                        if (alpha != 0) {
-                            self.blendPixel(cursor + @as(i32, @intCast(gx)), y + @as(i32, @intCast(gy)), color, alpha);
-                        }
-                    }
-                }
-            }
-            cursor += @intCast(font.cell_width);
-        }
-    }
-
-    fn drawTextCentered(self: Canvas, center_x: i32, y: i32, text: []const u8, color: Rgb) void {
-        const w: i32 = @as(i32, @intCast(text.len)) * @as(i32, @intCast(font.cell_width));
-        self.drawText(center_x - @divTrunc(w, 2), y, text, color);
+    fn drawTextCentered(self: *Canvas, center_x: i32, y: i32, value: []const u8, color: Rgb) void {
+        self.context.drawTextCentered(@floatFromInt(center_x), @floatFromInt(y), value, color);
     }
 };
 
@@ -576,11 +536,15 @@ pub const Manager = struct {
         const slot = &self.slots[idx];
         const ptr_bytes = mem.ptr + slot.offset;
         const pixels: [*]u32 = @ptrCast(@alignCast(ptr_bytes));
-        const canvas = Canvas{ .pixels = pixels, .width = self.width, .height = self.height };
+        var canvas = Canvas.init(@ptrCast(pixels), self.width, self.height) catch {
+            self.fail();
+            return;
+        };
+        defer canvas.deinit();
         const palette = Palette.fromTheme(&self.cfg.theme);
         switch (self.kind) {
-            .calendar => self.renderCalendar(canvas, palette),
-            .volume => self.renderVolume(canvas, palette),
+            .calendar => self.renderCalendar(&canvas, palette),
+            .volume => self.renderVolume(&canvas, palette),
         }
 
         const d = &self.display.?;
@@ -606,23 +570,23 @@ pub const Manager = struct {
         self.needs_redraw = false;
     }
 
-    fn renderCalendar(self: *Manager, canvas: Canvas, palette: Palette) void {
+    fn renderCalendar(self: *Manager, canvas: *Canvas, palette: Palette) void {
         canvas.fill(palette.base);
         canvas.frameRect(.{ .x = 0, .y = 0, .w = self.width, .h = self.height }, palette.surface2);
 
         // Prev / next buttons with square edges.
         canvas.fillRect(prev_rect.x, prev_rect.y, prev_rect.w, prev_rect.h, palette.surface0);
         canvas.frameRect(prev_rect, palette.surface2);
-        canvas.drawTextCentered(prev_rect.x + @divTrunc(prev_rect.w, 2), prev_rect.y + 1, "<", palette.text);
+        canvas.drawTextCentered(prev_rect.x + @divTrunc(prev_rect.w, 2), prev_rect.y, "<", palette.text);
 
         canvas.fillRect(next_rect.x, next_rect.y, next_rect.w, next_rect.h, palette.surface0);
         canvas.frameRect(next_rect, palette.surface2);
-        canvas.drawTextCentered(next_rect.x + @divTrunc(next_rect.w, 2), next_rect.y + 1, ">", palette.text);
+        canvas.drawTextCentered(next_rect.x + @divTrunc(next_rect.w, 2), next_rect.y, ">", palette.text);
 
         var title_buf: [64]u8 = undefined;
         const month_name = month_names[self.view_month - 1];
         const title = std.mem.print(&title_buf, "{s} {d}", .{ month_name, self.view_year }) catch "";
-        canvas.drawTextCentered(@divTrunc(self.width, 2), header_y + 1, title, palette.text);
+        canvas.drawTextCentered(@divTrunc(self.width, 2), header_y, title, palette.text);
 
         var col: usize = 0;
         while (col < 7) : (col += 1) {
@@ -648,11 +612,11 @@ pub const Manager = struct {
             }
             var day_buf: [4]u8 = undefined;
             const day_str = std.mem.print(&day_buf, "{d}", .{day}) catch "";
-            canvas.drawTextCentered(x + @divTrunc(cell_w, 2), y + 4, day_str, if (is_today) palette.state_text else palette.text);
+            canvas.drawTextCentered(x + @divTrunc(cell_w, 2), y + 2, day_str, if (is_today) palette.state_text else palette.text);
         }
     }
 
-    fn renderVolume(self: *Manager, canvas: Canvas, palette: Palette) void {
+    fn renderVolume(self: *Manager, canvas: *Canvas, palette: Palette) void {
         canvas.fill(palette.base);
         canvas.frameRect(.{ .x = 0, .y = 0, .w = self.width, .h = self.height }, palette.surface2);
 

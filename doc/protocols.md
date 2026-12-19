@@ -136,8 +136,9 @@ surfaces created directly by the status generator over `$WAYLAND_DISPLAY`:
 * Placement: same click-geometry math centred under the clicked block, clamped to the
   focused output with `popup_margin`; `y = output.y + bar_height + gap`. Margins sent to
   layer-shell are output-local (absolute position minus focused output origin).
-* Rendering: hard-edged rectangles only (no rounded corners/curves) with an embedded
-  antialiased 9x18 bitmap font (JetBrains Mono Nerd Font 12px, SIL OFL 1.1).
+* Rendering: hard-edged Cairo rectangles only (no rounded corners/curves); text is rendered
+  at runtime with Pango/Cairo using `JetBrainsMono Nerd Font 10.5`, RGB subpixel antialiasing,
+  fractional glyph positions and single-paragraph layout (same options as swaybar).
 * Volume controller: vertical slim 4px rail with a rectangular knob; click/drag maps y to
   0..100% and runs `wpctl set-volume @DEFAULT_AUDIO_SINK@ N%`, unmuting if needed; bar
   sound block refreshes immediately. Sound left-click opens it; sound right-click runs

@@ -5,8 +5,10 @@ Instructions for anyone (human or AI) working in this repository.
 ## Purpose
 
 **i3status-zig** is a minimal i3bar JSON protocol status generator for **swaybar**, written in
-pure Zig. It replaces the i3status-rust setup on this NixOS + sway machine and is built to fix
-the gaps i3status-rust never solved natively:
+Zig. The core generator has no third-party Zig dependencies; native popup widgets link the
+system Pango/Cairo libraries for text rendering to match swaybar typography. It replaces the
+i3status-rust setup on this NixOS + sway machine and is built to fix the gaps i3status-rust
+never solved natively:
 
 * **Fixed-width blocks** (`min_width` + `align`) so values changing (mute, CPU 100%) never shift
   the bar.
@@ -19,10 +21,12 @@ the gaps i3status-rust never solved natively:
 The North Star:
 
 * **Simple and small**: one status generator binary, the handful of blocks on the current bar
-  (cpu, memory, net, sound, keyboard layout, time), no plugin system, no GUI toolkit.
+  (cpu, memory, net, sound, keyboard layout, time), no plugin system, no GUI toolkit (only
+  system Pango/Cairo for text in the minimal native popups).
 * **Native where i3status-rust fell short**: fixed widths, click geometry, keyboard layout.
-* **Fast and light**: pure Zig, no C dependencies, no `jq`/`swaymsg` subprocesses on the hot
-  path where a direct `/proc`/sysfs/sway-IPC read works.
+* **Fast and light**: Zig core, no third-party Zig dependencies, no `jq`/`swaymsg` subprocesses
+  on the hot path where a direct `/proc`/sysfs/sway-IPC read works; Pango/Cairo are linked
+  only for native popup text rendering.
 * **Works out of the box on NixOS + sway**: same look as the current Catppuccin Mocha bar.
 
 Non-goals for v1: an exact centre-of-bar clock (impossible from a status command — swaybar
@@ -53,7 +57,7 @@ src/sway.zig        direct sway IPC client (SWAYSOCK): inputs, subscribe input, 
 src/actions.zig     click dispatch: I3S_* env commands, layout switch, popup requests
 src/wayland.zig     minimal raw Wayland client (wl_shm, layer-shell, seat/pointer/keyboard)
 src/popup.zig       native calendar + vertical volume widget rendering and hit-testing
-src/font_data.zig   embedded antialiased bitmap glyphs (JetBrains Mono, OFL 1.1)
+src/text.zig        Pango/Cairo text rendering matching swaybar font options
 build.zig(+.zon)    build; `zig build test` runs unit tests
 flake.nix           package (zigStdenv + zig.hook, ReleaseSafe) and dev shell
 tools/zig_probe.zig hermetic Zig 0.17 API probe (`zig test tools/zig_probe.zig`)
@@ -64,7 +68,10 @@ Keep the file layout in the plan; if a decision changes it, update `doc/plan.md`
 
 ## Commands
 
-Requires Zig 0.17.1 (same as nixpkgs here).
+Requires Zig 0.17.1 plus system Pango/Cairo development libraries (PangoCairo, Pango, Cairo,
+GObject, GLib). The flake devShell includes `zig`, `pkg-config`, `pango`, `cairo`, `glib`;
+plain `zig build` on this NixOS machine falls back to discovering the 64-bit Nix store dev
+files when `pkg-config` is not on PATH.
 
 ```sh
 zig build                          # Debug build -> zig-out/bin/i3status-zig (development loop)
@@ -149,8 +156,9 @@ Full details and snippets: `doc/zig-0.17.md`. Highlights:
   truly centred clock is impossible from a status command — do not promise it.
 * The i3bar protocol has **no popup mechanism**. i3status-zig renders its own native
   layer-shell popups (calendar and volume widget) over a raw Wayland client with wl_shm:
-  hard-edged rectangles and an embedded antialiased bitmap font, no GTK/gsimplecal/C deps.
-  Popup placement uses the click geometry + focused output from sway IPC.
+  hard-edged Cairo rectangles and runtime Pango/Cairo text with the bar's font options, no
+  GTK/gsimplecal dependency. Popup placement uses the click geometry + focused output from
+  sway IPC.
 * Keyboard layout: `swaymsg -t get_inputs` exposes `xkb_layout_names` (display names, e.g.
   `"Portuguese"`, `"English (US)"`) and `xkb_active_layout_index`/`xkb_active_layout_name`;
   the short codes (`pt`, `us`) come from the sway config `xkb_layout "pt,us"` line. Subscribe
@@ -167,7 +175,7 @@ Full details and snippets: `doc/zig-0.17.md`. Highlights:
 
 * Scope: keep v1 small. Do not add dependencies, blocks or abstractions beyond the current
   milestone without updating `doc/plan.md` and `doc/milestones.md`. No third-party Zig
-  dependencies and no C interop unless the plan changes.
+  dependencies; C interop is limited to system Pango/Cairo for native popup text rendering.
 * Platform: Linux only (NixOS + sway is the reference). No cross-platform stubs; sway IPC only.
 * Tests: unit-test pure logic (JSON streaming/framing, click-event parsing, block formatting,
   config parsing, sway IPC message encoding, key-layout code selection). Tests must be
@@ -194,8 +202,8 @@ Full details and snippets: `doc/zig-0.17.md`. Highlights:
 M0–M4 are implemented and live-tested in the running swaybar: protocol loop, keyboard layout
 over sway IPC (click switches PT/US live), core blocks with theme parity, fixed-width split
 icon/value slots, click geometry with `I3S_*` env, built-in actions (native layer-shell calendar popup on time click, native vertical volume
-widget on sound left-click, `pavucontrol` on sound right-click), embedded antialiased bitmap
-font, and `--calendar` fallback standalone popup. The live sway config runs `i3status-zig`
+widget on sound left-click, `pavucontrol` on sound right-click), runtime Pango/Cairo text
+matching the bar font, and `--calendar` fallback standalone popup. The live sway config runs `i3status-zig`
 directly; old helper scripts remain on disk but are unreferenced. Weather is a placeholder and
 battery/disk are disabled by default until configured. Next is **M5 — polish, packaging and
 release**: `--log-level`, richer config validation diagnostics, final docs/README pass,

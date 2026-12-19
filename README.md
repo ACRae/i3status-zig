@@ -1,8 +1,10 @@
 # i3status-zig
 
 A minimal [i3bar JSON protocol](https://swaywm.org) status generator for **swaybar**, written
-in pure Zig with no C dependencies. It replaces the i3status-rust + proxy setup on this
-NixOS + sway machine and fixes the gaps i3status-rust never solved natively:
+in Zig. The core status generator has no third-party Zig dependencies; the native popup
+widgets link the system **Pango/Cairo** libraries for text rendering so their typography
+matches swaybar. It replaces the i3status-rust + proxy setup on this NixOS + sway machine and
+fixes the gaps i3status-rust never solved natively:
 
 * fixed-width blocks (`min_width` + `align`) with adjacent fixed icon/value slots so values
   changing (mute, CPU 100%) never shift the bar;
@@ -18,14 +20,18 @@ status line) and is out of scope.
 ## Status
 
 M0–M4 are implemented and live-tested in swaybar, plus native layer-shell popup widgets:
-an antialiased-font calendar and a vertical hard-edged volume controller (no gsimplecal/GTK
-dependency). M5 (polish, packaging, helper-script cleanup and release) is next. See [doc/plan.md](doc/plan.md),
+a calendar and a vertical hard-edged volume controller rendered with runtime Pango/Cairo text
+(no gsimplecal/GTK dependency). M5 (polish, packaging, helper-script cleanup and release) is
+next. See [doc/plan.md](doc/plan.md),
 [doc/milestones.md](doc/milestones.md), [doc/protocols.md](doc/protocols.md) and the
 [handover notes](doc/handover.md).
 
 ## Build and test
 
-Requires Zig 0.17.1.
+Requires Zig 0.17.1 plus the Pango/Cairo development/shared libraries (PangoCairo, Pango,
+Cairo, GObject, GLib). The flake devShell provides `zig`, `pkg-config`, `pango`, `cairo` and
+`glib`; on this NixOS machine plain `zig build` also finds the 64-bit Nix store dev files when
+`pkg-config` is not on PATH.
 
 ```sh
 zig build                          # Debug build -> zig-out/bin/i3status-zig
@@ -63,7 +69,9 @@ unused).
 Data sources: `/proc/stat` and `/proc/meminfo` for cpu/memory, `wpctl` for sound, `nmcli` for
 net (`nmcli`/`wpctl` calls have timeouts and cached fallbacks), `/sys/class/power_supply` for
 battery, `df -P -B1` for disk, and direct sway IPC (`$SWAYSOCK`) for keyboard layout, input
-events, outputs/tree and commands.
+events, outputs/tree and commands. Native popup text is rendered at runtime with Pango/Cairo
+using the bar font (`JetBrainsMono Nerd Font 10.5`) and swaybar's font options (RGB subpixel
+antialiasing, fractional glyph positions, single-paragraph layout).
 
 Fixed widths: icon and value are emitted as adjacent blocks with the same `name`/click
 action, `separator = false`, `separator_block_width = 0`, and per-slot `min_width`/`align`
@@ -148,9 +156,10 @@ External click commands receive the parent environment plus:
 
 The `.calendar` and `.volume` actions open hard-edged (square, no curves) Wayland
 layer-shell surfaces directly from i3status-zig, using a minimal raw Wayland client
-(`wl_shm`, `wl_compositor`, `wl_seat`, `zwlr_layer_shell_v1`) with no GTK/gsimplecal/C
-dependencies. Text uses embedded antialiased bitmap glyphs rasterized from JetBrains Mono
-Nerd Font (SIL OFL 1.1), matching the bar font.
+(`wl_shm`, `wl_compositor`, `wl_seat`, `zwlr_layer_shell_v1`) with no GTK/gsimplecal
+dependency. Shapes are sharp Cairo rectangles; text is rendered at runtime with Pango/Cairo
+using the same font description and font options as swaybar (`JetBrainsMono Nerd Font 10.5`,
+subpixel RGB antialiasing, fractional glyph positions), so widget text matches the bar.
 
 * **Calendar** (time left-click, or `i3status-zig --calendar` for a right-aligned keybind
   fallback): month grid, yesterday/today highlight, square `<`/`>` month buttons, title

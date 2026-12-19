@@ -320,6 +320,15 @@ Formatters: `{s}` strings, `{d}` integers, `{t}` enum/error tag, `{x}` hex, `{f}
   helper, `defer parsed.deinit()`; when returning slices into the parsed tree (e.g. keyboard
   layout names), parse into a caller-owned arena that outlives the returned slices.
 
+* **Linking Pango/Cairo without C headers**: declare the needed functions as `extern "c"`
+  in Zig (`src/text.zig`); in `build.zig` add library paths/rpaths for
+  `pangocairo-1.0`, `pango-1.0`, `cairo`, `gobject-2.0`, `glib-2.0`, link `c`, and use
+  `linkSystemLibrary(..., .{ .use_pkg_config = .no, .search_strategy = .paths_first })`.
+  Discover paths via `pkg-config --libs-only-L` when available, with a NixOS fallback that
+  reads the 64-bit `*-dev/lib/pkgconfig/*.pc` files under `/nix/store`. `readFileAlloc` with a
+  small limit fails on larger files (`StreamTooLong`), so inspect ELF headers with
+  `openFile` + `readPositionalAll`.
+
 ## Probe
 
 `tools/zig_probe.zig` is a hermetic `zig test` file covering the APIs above: entry-point
