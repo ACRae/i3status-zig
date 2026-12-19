@@ -22,7 +22,7 @@ status line) and is out of scope.
 
 ## Status
 
-**v0.1.5** — all milestones M0–M11 are implemented and live-tested in swaybar: the i3bar
+**v0.1.6** — all milestones M0–M11 are implemented and live-tested in swaybar: the i3bar
 protocol loop, keyboard layout over direct sway IPC, core blocks, fixed-width slots, click
 geometry and built-in actions, a unique centered bar item, native layer-shell widgets
 (calendar, volume, disk, battery, Wi-Fi), configurable presentation and HTTP weather, and
@@ -30,7 +30,8 @@ hover feedback. v0.1.1 limits hover highlighting to interactive items and sets c
 explicitly on native surfaces; v0.1.2 makes keyboard layout codes config-driven with no
 hardcoded language-name fallback; v0.1.3 makes external click actions single-instance per
 command; v0.1.4 adds the removable-storage block and tree popup widget; v0.1.5 redesigns the
-popup with full mount paths and auto-closes it after ejecting the last device. See
+popup with full mount paths and auto-closes it after ejecting the last device; v0.1.6 shows
+`iso9660`/`udf` mounts in the disk popup and gives each disk row a full-width usage bar. See
 [CHANGELOG.md](CHANGELOG.md), [doc/plan.md](doc/plan.md),
 [doc/milestones.md](doc/milestones.md), [doc/protocols.md](doc/protocols.md) and the
 [handover notes](doc/handover.md).
@@ -194,8 +195,7 @@ background from `GET_BAR_CONFIG`, fallback `#1e1e2e`), `surface`/`surface_alt`/`
 (Catppuccin surface colors), `calendar` (width, height, margins, header/weekday/grid/cell
 geometry, `week_start = .monday` or `.sunday`), `volume` (`sink` — null uses the sound
 block's `sink` or `@DEFAULT_AUDIO_SINK@` — plus width, height, slim rail and knob geometry),
-`disk` (width, row_height, margin, bar_height, name_gap, numbers_gap) for the all-disks
-usage popup, `battery` (width, row_height, margin, name_gap, value_gap) for the all-batteries popup,
+`disk` (width, row_height, margin, bar_height, numbers_gap) for the all-disks usage popup, `battery` (width, row_height, margin, name_gap, value_gap) for the all-batteries popup,
 `wifi` (width, row_height, margin, max_rows, refresh_interval_ms, rescan_interval_ms,
 prompt, scanning_label) for the Wi-Fi widget, and `removable` (width, row_height, line_height,
 margin, max_rows, status_height, button_width, refresh_interval_ms) for the removable-storage
@@ -247,9 +247,9 @@ opens centred beneath it. Multi-output anchoring uses the focused output (same v
 ### Disk usage popup (`.{ .widget = .disk }`)
 
 The disk popup lists local real filesystems (ext/xfs/btrfs/vfat/exfat/ntfs/f2fs/iso9660/udf)
-with one row each: mountpoint name on the left (ellipsized if needed to keep the usage bar
-and numbers readable), a horizontal usage bar in the middle, and `used/total percent`
-numbers on the right. Bind mounts and duplicate devices are skipped, so
+with two-line rows: mountpoint name on the left and `used/total percent` numbers on the right
+of the first line, then a full-width horizontal usage bar beneath. Long mountpoint names are
+ellipsized if needed, but never squeeze the usage bar. Bind mounts and duplicate devices are skipped, so
 `/nix/store` (same ext4 device as `/`) is not listed separately.
 
 ### Battery popup (`.{ .widget = .battery }`)

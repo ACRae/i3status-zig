@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## v0.1.6 — 2026-12-19
 
 - Include mounted `iso9660`/`udf` filesystems in the disk popup (e.g. a mounted SD card/USB
-  ISO partition), and ellipsize long mountpoint names so they never overlap the usage bar or
-  numbers.
+  ISO partition).
+- Redesign disk popup rows as two lines: mountpoint + numbers on top and a full-width usage
+  bar below, so long paths never squash the bar.
 
 ## v0.1.5 — 2026-12-19
 

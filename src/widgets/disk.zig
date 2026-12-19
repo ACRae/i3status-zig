@@ -137,8 +137,12 @@ pub const Widget = struct {
         }
     }
 
+    fn entryHeight(layout: *const config.DiskConfig) i32 {
+        return layout.row_height + layout.bar_height + 8;
+    }
+
     pub fn size(self: *const Widget) struct { width: i32, height: i32 } {
-        const rows_h: i32 = if (self.count == 0) 20 else @as(i32, @intCast(self.count)) * self.layout.row_height;
+        const rows_h: i32 = if (self.count == 0) 20 else @as(i32, @intCast(self.count)) * entryHeight(&self.layout);
         return .{
             .width = self.layout.width,
             .height = self.layout.margin * 2 + rows_h,
@@ -179,13 +183,10 @@ pub const Widget = struct {
 
         var num_bufs: [max_entries][80]u8 = undefined;
         var num_slices: [max_entries][]const u8 = undefined;
-        var max_name_w: i32 = 0;
         var max_num_w: i32 = 0;
         var i: usize = 0;
         while (i < self.count) : (i += 1) {
             const e = &self.entries[i];
-            const name_w = canvas.measureText(e.name()).width;
-            if (name_w > max_name_w) max_name_w = name_w;
             var used_buf: [32]u8 = undefined;
             var total_buf: [32]u8 = undefined;
             const used_s = blocks.formatBytes(e.used, &used_buf);
@@ -195,21 +196,17 @@ pub const Widget = struct {
             if (num_w > max_num_w) max_num_w = num_w;
         }
 
-        const min_bar_w: i32 = 24;
-        const numbers_left = layout.width - layout.margin - max_num_w;
-        const name_available = @max(@as(i32, 0), numbers_left - layout.numbers_gap - min_bar_w - layout.name_gap - layout.margin);
-        const name_col_w = @min(max_name_w, name_available);
-        const bar_left = layout.margin + name_col_w + layout.name_gap;
-        const bar_w = @max(min_bar_w, numbers_left - layout.numbers_gap - bar_left);
-
+        const inner_w = layout.width - layout.margin * 2;
+        const name_max_w = @max(@as(i32, 40), inner_w - max_num_w - layout.numbers_gap);
         const text_color = rgba(palette.text);
+        const row_h = entryHeight(layout);
         i = 0;
         while (i < self.count) : (i += 1) {
             const e = &self.entries[i];
-            const row_y = layout.margin + @as(i32, @intCast(i)) * layout.row_height;
+            const row_y = layout.margin + @as(i32, @intCast(i)) * row_h;
 
             var name_buf: [132]u8 = undefined;
-            const name_text = fitText(canvas, e.name(), name_col_w, &name_buf);
+            const name_text = fitText(canvas, e.name(), name_max_w, &name_buf);
             const name_ext = canvas.measureText(name_text);
             const num_ext = canvas.measureText(num_slices[i]);
             const name_y = row_y + @divTrunc(layout.row_height - name_ext.height, 2);
@@ -217,8 +214,9 @@ pub const Widget = struct {
             canvas.drawTextAt(@floatFromInt(layout.margin), @floatFromInt(name_y), name_text, text_color);
             canvas.drawTextAt(@floatFromInt(layout.width - layout.margin - num_ext.width), @floatFromInt(num_y), num_slices[i], text_color);
 
-            const bar_x = bar_left;
-            const bar_y = row_y + @divTrunc(layout.row_height - layout.bar_height, 2);
+            const bar_x = layout.margin;
+            const bar_y = row_y + layout.row_height;
+            const bar_w = inner_w;
             canvas.fillRect(bar_x, bar_y, bar_w, layout.bar_height, palette.surface0);
             const fill_w: i32 = @intCast(@divTrunc(@as(i64, e.percent) * bar_w + 50, 100));
             if (fill_w > 0) canvas.fillRect(bar_x, bar_y, fill_w, layout.bar_height, palette.accent);
