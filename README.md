@@ -169,9 +169,10 @@ subpixel RGB antialiasing, fractional glyph positions), so widget text matches t
   immediately, and unmutes when dragged. Esc or clicking outside closes it. Sound right-click
   still runs `pavucontrol`.
 
-Popup placement is centred under the clicked block and clamped to the focused output; click
-events carry output-local coordinates and no output id, so multi-output anchoring uses the
-focused output origin (single-output limitation for v1).
+Popup placement is anchored under the clicked logical block (for split icon/value blocks such
+as sound, the whole block is used rather than just the clicked half) and clamped to the
+focused output; click events carry output-local coordinates and no output id, so multi-output
+anchoring uses the focused output origin (single-output limitation for v1).
 
 ## License
 

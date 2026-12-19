@@ -133,7 +133,8 @@ surfaces created directly by the status generator over `$WAYLAND_DISPLAY`:
   wl_shm (memfd + SCM_RIGHTS fd via sendmsg), wl_seat pointer/keyboard,
   zwlr_layer_shell_v1 (`overlay` layer, anchor top|left, margins = output-local x/y,
   keyboard interactivity exclusive). Surface buffers are XRGB8888 wl_shm buffers.
-* Placement: same click-geometry math centred under the clicked block, clamped to the
+* Placement: click-geometry math anchored under the clicked logical block (for split
+  icon/value blocks the full logical block is used, not just the clicked slot), clamped to the
   focused output with `popup_margin`; `y = output.y + bar_height + gap`. Margins sent to
   layer-shell are output-local (absolute position minus focused output origin).
 * Rendering: hard-edged Cairo rectangles only (no rounded corners/curves); text is rendered

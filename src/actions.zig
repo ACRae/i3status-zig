@@ -130,6 +130,36 @@ fn focusedOutput(io: Io, gpa: std.mem.Allocator, env: *const std.process.Environ
     return sway.focusedOutputRect(arena_inst.allocator(), outputs) catch null;
 }
 
+fn splitSlotWidths(block: *const config.BlockConfig) ?struct { icon_w: i32, value_w: i32 } {
+    if (block.split) |split| {
+        if (!split) return null;
+    }
+    const icon: []const u8 = if (block.icon) |ic| ic else (config.defaultIcon(block.kind) orelse return null);
+    if (icon.len == 0) return null;
+    return .{
+        .icon_w = @intCast(block.icon_width orelse config.defaultIconWidth(block.kind)),
+        .value_w = @intCast(block.value_width orelse config.defaultValueWidth(block.kind)),
+    };
+}
+
+/// Anchor popups under the whole logical block rather than the clicked
+/// icon/value sub-slot, so split blocks have a stable anchor regardless of
+/// which half was clicked.
+pub fn logicalCenter(block: *const config.BlockConfig, event: protocol.ClickEvent) f64 {
+    if (event.width <= 0) return event.centerX();
+    const widths = splitSlotWidths(block) orelse return event.centerX();
+    const clicked_w: i32 = @intFromFloat(@round(event.width));
+    if (clicked_w == widths.icon_w) {
+        const left = event.x - event.relative_x;
+        return left + @as(f64, @floatFromInt(widths.icon_w + widths.value_w)) / 2.0;
+    }
+    if (clicked_w == widths.value_w) {
+        const left = event.x - event.relative_x - @as(f64, @floatFromInt(widths.icon_w));
+        return left + @as(f64, @floatFromInt(widths.icon_w + widths.value_w)) / 2.0;
+    }
+    return event.centerX();
+}
+
 fn makePopupRequest(
     io: Io,
     gpa: std.mem.Allocator,
@@ -192,11 +222,11 @@ pub fn dispatch(
                     outcome.refresh_keyboard = true;
                 },
                 .calendar => {
-                    const centre: ?f64 = if (event.width > 0) event.centerX() else null;
+                    const centre: ?f64 = if (event.width > 0) logicalCenter(block, event) else null;
                     outcome.popup_request = makePopupRequest(io, gpa, env, cfg, .calendar, centre);
                 },
                 .volume => {
-                    const centre: ?f64 = if (event.width > 0) event.centerX() else null;
+                    const centre: ?f64 = if (event.width > 0) logicalCenter(block, event) else null;
                     outcome.popup_request = makePopupRequest(io, gpa, env, cfg, .volume, centre);
                 },
             }
@@ -280,4 +310,35 @@ test "default clicks map time to calendar, sound left to volume, right to pavuco
     try std.testing.expectEqualStrings("pavucontrol", sound_block.clicks[1].cmd.?);
 
     try std.testing.expect(findClickConfig(&cfg, .{ .name = "missing", .button = 1 }) == null);
+}
+
+test "split-block popup anchor is stable across icon/value clicks" {
+    const cfg: config.Config = .{};
+    const sound_block = &cfg.blocks[3];
+    const icon_event: protocol.ClickEvent = .{
+        .name = "sound",
+        .button = 1,
+        .x = 1560,
+        .relative_x = 10,
+        .width = 36,
+    };
+    const value_event: protocol.ClickEvent = .{
+        .name = "sound",
+        .button = 1,
+        .x = 1600,
+        .relative_x = 14,
+        .width = 56,
+    };
+    try std.testing.expectApproxEqAbs(@as(f64, 1596), logicalCenter(sound_block, icon_event), 0.001);
+    try std.testing.expectApproxEqAbs(@as(f64, 1596), logicalCenter(sound_block, value_event), 0.001);
+
+    const single_event: protocol.ClickEvent = .{
+        .name = "time",
+        .button = 1,
+        .x = 1800,
+        .relative_x = 30,
+        .width = 140,
+    };
+    const time_block = &cfg.blocks[5];
+    try std.testing.expectApproxEqAbs(@as(f64, 1840), logicalCenter(time_block, single_event), 0.001);
 }
