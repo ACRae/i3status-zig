@@ -64,10 +64,11 @@ present and otherwise uses built-in defaults matching the current bar. `--calend
 
 Default built-in blocks: `cpu`, `memory`, `net` (`wlp7s0`), `sound`, `keyboard`, `time`.
 Additional block kinds available when added to config: `disk` (`df`, left click opens the
-all-disks usage popup), `battery` (sysfs `capacity`, with `capacity_level` fallback for
-devices like mice that only expose Critical/Low/Normal/High/Full), and `weather` (HTTP API
-configured with URL/credentials/headers/locations; placeholder until `api_url`/`value_path`
-and a location are configured).
+all-disks usage popup), `battery` (auto-scans `/sys/class/power_supply` for every `type=Battery`
+device — mouse, keyboard, laptop, etc.; optional `.battery = "name"` pins one; bar shows the
+worst/lowest device and left click lists all devices with name, level/percent and status), and
+`weather` (HTTP API configured with URL/credentials/headers/locations; placeholder until
+`api_url`/`value_path` and a location are configured).
 
 Data sources: `/proc/stat` and `/proc/meminfo` for cpu/memory, `wpctl` for sound, `nmcli` for
 net (`nmcli`/`wpctl` calls have timeouts and cached fallbacks), `/sys/class/power_supply` for
@@ -150,7 +151,7 @@ All fields are optional; missing fields use the defaults below.
         },
         // Optional, off by default:
         // .{ .kind = .disk, .mount = "/", .clicks = .{ .{ .button = 1, .action = .{ .widget = .disk } } } },
-        // .{ .kind = .battery, .battery = "BAT0" },
+        // .{ .kind = .battery, .clicks = .{ .{ .button = 1, .action = .{ .widget = .battery } } } },
         // .{
         //     .kind = .weather,
         //     .api_url = "https://api.example/weather?lat={lat}&lon={lon}&key={api_key}",
@@ -174,14 +175,17 @@ background from `GET_BAR_CONFIG`, fallback `#1e1e2e`), `surface`/`surface_alt`/`
 (Catppuccin surface colors), `calendar` (width, height, margins, header/weekday/grid/cell
 geometry, `week_start = .monday` or `.sunday`), `volume` (`sink` — null uses the sound
 block's `sink` or `@DEFAULT_AUDIO_SINK@` — plus width, height, slim rail and knob geometry),
-and `disk` (width, row_height, margin, bar_height, name_gap, numbers_gap) for the all-disks
-usage popup.
+`disk` (width, row_height, margin, bar_height, name_gap, numbers_gap) for the all-disks
+usage popup, and `battery` (width, row_height, margin, name_gap, value_gap) for the all-batteries
+popup.
 
 Per-block fields: `kind`, `name`, `instance`, `interval_ms`, `icon`, `icon_width`,
 `value_width`, `min_width`, `text_align` (`.left`/`.center`/`.right`; emitted as the i3bar
 `align` field), `split`, `centered` (at most one block may set `true`), `format`, thresholds
 `info`/`warning`/`critical`, `device`, `sink`, `mount`, `battery`, `lat`, `lon`,
 `placeholder`, `api_url`, `api_key`, `headers`, `locations`, `value_path`, and `clicks`.
+For `battery`, omitting `.battery` scans all `type=Battery` devices and shows the worst/lowest
+one; setting `.battery = "hidpp_battery_0"` (or an absolute sysfs path) pins a single device.
 Weather URL/templates support `{lat}`, `{lon}`, `{location}`, `{api_key}`, `{value}`
 placeholders; `value_path` is a dot-separated JSON path into the API response.
 
@@ -219,6 +223,13 @@ The disk popup lists local real filesystems (ext/xfs/btrfs/vfat/exfat/ntfs/f2fs)
 row each: mountpoint name on the left, a horizontal usage bar in the middle, and
 `used/total percent` numbers on the right. Bind mounts and duplicate devices are skipped, so
 `/nix/store` (same ext4 device as `/`) is not listed separately.
+
+### Battery popup (`.{ .widget = .battery }`)
+
+Left click opens a vertical list of all discovered battery devices: model/name on the left,
+level or percent in the middle-right, and raw status (`Discharging`, `Charging`, `Full`, …) on
+the right. The bar block itself shows the worst/lowest battery using icon + level/percent and
+state colors.
 
 ### Native popup widgets
 

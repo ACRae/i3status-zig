@@ -398,4 +398,5 @@ test {
     _ = @import("widgets/volume.zig");
     _ = @import("centered/centered.zig");
     _ = @import("widgets/disk.zig");
+    _ = @import("widgets/battery.zig");
 }

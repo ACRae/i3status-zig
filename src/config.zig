@@ -19,6 +19,7 @@ pub const WidgetKind = enum {
     volume,
     calendar,
     disk,
+    battery,
 };
 
 pub const Action = union(enum) {
@@ -134,6 +135,14 @@ pub const DiskConfig = struct {
     numbers_gap: i32 = 10,
 };
 
+pub const BatteryConfig = struct {
+    width: i32 = 480,
+    row_height: i32 = 28,
+    margin: i32 = 10,
+    name_gap: i32 = 12,
+    value_gap: i32 = 12,
+};
+
 pub const WidgetsConfig = struct {
     /// Popup/centered background; null uses the sway bar background from
     /// GET_BAR_CONFIG, falling back to #1e1e2e.
@@ -144,6 +153,7 @@ pub const WidgetsConfig = struct {
     calendar: CalendarConfig = .{},
     volume: VolumeConfig = .{},
     disk: DiskConfig = .{},
+    battery: BatteryConfig = .{},
 };
 
 pub const Config = struct {

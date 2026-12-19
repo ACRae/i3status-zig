@@ -64,6 +64,7 @@ src/widgets/        native widget modules
   calendar.zig      calendar widget (date math, month grid, hit testing)
   volume.zig        vertical volume widget (wpctl, slim rail, hit testing)
   disk.zig          disk usage widget (all local disks, deduped)
+  battery.zig       battery list widget (all type=Battery devices)
 src/centered/       unique top-center layer-shell bar item (`.centered = true`)
 build.zig(+.zon)    build; `zig build test` runs unit tests
 flake.nix           package (zigStdenv + zig.hook, ReleaseSafe) and dev shell
@@ -214,7 +215,8 @@ icon/value slots, click geometry with `I3S_*` env, built-in actions (native laye
 widget on sound left-click, `pavucontrol` on sound right-click), runtime Pango/Cairo text
 matching the bar font, and `--calendar` fallback standalone popup. The live sway config runs `i3status-zig`
 directly; old helper scripts remain on disk but are unreferenced. Weather is a placeholder and
-battery/disk/weather are available via config (disk popup, battery capacity_level fallback,
+battery/disk/weather are available via config (disk popup, battery auto-scan/worst summary +
+all-batteries popup with capacity_level fallback,
 config-driven HTTP weather with API/credentials/locations; no API configured in the default
 live user config, so weather remains commented placeholder example). Next is **M5 — polish,
 packaging and release**: `--log-level`, richer config validation diagnostics, final docs/README pass,

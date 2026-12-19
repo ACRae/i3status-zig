@@ -14,8 +14,9 @@ const ui = @import("ui.zig");
 const calendar_widget = @import("../widgets/calendar.zig");
 const volume_widget = @import("../widgets/volume.zig");
 const disk_widget = @import("../widgets/disk.zig");
+const battery_widget = @import("../widgets/battery.zig");
 
-pub const Kind = enum { calendar, volume, disk };
+pub const Kind = enum { calendar, volume, disk, battery };
 
 pub const Request = struct {
     kind: Kind,
@@ -29,6 +30,7 @@ pub fn widgetSize(kind: Kind, cfg: *const config.Config) struct { width: i32, he
         .calendar => .{ .width = cfg.widgets.calendar.width, .height = cfg.widgets.calendar.height },
         .volume => .{ .width = cfg.widgets.volume.width, .height = cfg.widgets.volume.height },
         .disk => .{ .width = cfg.widgets.disk.width, .height = 0 }, // actual height computed by widget
+        .battery => .{ .width = cfg.widgets.battery.width, .height = 0 },
     };
 }
 
@@ -36,6 +38,7 @@ const Widget = union(enum) {
     calendar: calendar_widget.Widget,
     volume: volume_widget.Widget,
     disk: disk_widget.Widget,
+    battery: battery_widget.Widget,
 };
 
 fn measureWidget(widget: *const Widget, cfg: *const config.Config) struct { width: i32, height: i32 } {
@@ -44,6 +47,10 @@ fn measureWidget(widget: *const Widget, cfg: *const config.Config) struct { widt
         .calendar => |*w| .{ .width = w.layout.width, .height = w.layout.height },
         .volume => |*w| .{ .width = w.layout.width, .height = w.layout.height },
         .disk => |*w| blk: {
+            const s = w.size();
+            break :blk .{ .width = s.width, .height = s.height };
+        },
+        .battery => |*w| blk: {
             const s = w.size();
             break :blk .{ .width = s.width, .height = s.height };
         },
@@ -155,7 +162,7 @@ pub const Manager = struct {
         if (self.widget) |*w| {
             switch (w.*) {
                 .volume => |*v| return v.takeSoundDirty(),
-                .calendar, .disk => {},
+                .calendar, .disk, .battery => {},
             }
         }
         return false;
@@ -186,6 +193,7 @@ pub const Manager = struct {
             .calendar => .{ .calendar = calendar_widget.Widget.init(self.io, self.gpa, &self.cfg.widgets.calendar) },
             .volume => .{ .volume = volume_widget.Widget.init(self.io, self.gpa, &self.cfg.widgets.volume, soundSink(self.cfg)) },
             .disk => .{ .disk = disk_widget.Widget.init(self.io, self.gpa, &self.cfg.widgets.disk) },
+            .battery => .{ .battery = battery_widget.Widget.init(self.io, self.gpa, &self.cfg.widgets.battery) },
         };
         const size = measureWidget(&self.widget.?, self.cfg);
         self.width = size.width;
@@ -362,6 +370,7 @@ pub const Manager = struct {
                 .calendar => |*cal| cal.render(&canvas, palette),
                 .volume => |*vol| vol.render(&canvas, palette),
                 .disk => |*disk| disk.render(&canvas, palette),
+                .battery => |*bat| bat.render(&canvas, palette),
             }
         }
 
@@ -394,7 +403,7 @@ pub const Manager = struct {
             switch (w.*) {
                 .calendar => |*cal| changed = cal.pointerPress(self.pointer_x, self.pointer_y),
                 .volume => |*vol| changed = vol.pointerPress(self.pointer_x, self.pointer_y),
-                .disk => {},
+                .disk, .battery => {},
             }
         }
         if (changed) self.draw();
@@ -404,7 +413,7 @@ pub const Manager = struct {
         if (self.widget) |*w| {
             switch (w.*) {
                 .volume => |*vol| vol.pointerRelease(),
-                .calendar, .disk => {},
+                .calendar, .disk, .battery => {},
             }
         }
     }
@@ -413,7 +422,7 @@ pub const Manager = struct {
         if (self.widget) |*w| {
             switch (w.*) {
                 .volume => |*vol| vol.pointerLeave(),
-                .calendar, .disk => {},
+                .calendar, .disk, .battery => {},
             }
         }
     }
@@ -468,7 +477,7 @@ pub const Manager = struct {
                     if (self.widget) |*w| {
                         switch (w.*) {
                             .volume => |*vol| changed = vol.pointerMotion(self.pointer_x, self.pointer_y),
-                            .calendar, .disk => {},
+                            .calendar, .disk, .battery => {},
                         }
                     }
                     if (changed) self.draw();
@@ -509,7 +518,7 @@ pub const Manager = struct {
                     if (self.widget) |*w| {
                         switch (w.*) {
                             .calendar => |*cal| changed = cal.key(key),
-                            .volume, .disk => {},
+                            .volume, .disk, .battery => {},
                         }
                     }
                     if (changed) self.draw();

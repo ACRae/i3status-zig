@@ -227,6 +227,7 @@ pub fn dispatch(
                         .calendar => .calendar,
                         .volume => .volume,
                         .disk => .disk,
+                        .battery => .battery,
                     };
                     outcome.popup_request = makePopupRequest(io, gpa, env, cfg, popup_kind, centre);
                 },

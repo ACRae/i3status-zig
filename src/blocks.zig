@@ -287,28 +287,9 @@ pub const BlockState = struct {
     }
 
     fn refreshBattery(self: *BlockState, io: Io, gpa: std.mem.Allocator) void {
-        const target = self.cfg.battery orelse return;
-        var path_buf: [512]u8 = undefined;
-        const base = if (target.len > 0 and target[0] == '/')
-            target
-        else
-            std.mem.print(&path_buf, "/sys/class/power_supply/{s}", .{target}) catch return;
-
-        var cap_path_buf: [560]u8 = undefined;
-        var level_path_buf: [560]u8 = undefined;
-        var status_path_buf: [560]u8 = undefined;
-        const cap_path = std.mem.print(&cap_path_buf, "{s}/capacity", .{base}) catch return;
-        const level_path = std.mem.print(&level_path_buf, "{s}/capacity_level", .{base}) catch return;
-        const status_path = std.mem.print(&status_path_buf, "{s}/status", .{base}) catch return;
-
-        const cap_buf: ?[]u8 = readSmallFile(io, gpa, cap_path, 128) catch null;
-        defer if (cap_buf) |b| gpa.free(b);
-        const level_buf: ?[]u8 = readSmallFile(io, gpa, level_path, 128) catch null;
-        defer if (level_buf) |b| gpa.free(b);
-        const status_buf: ?[]u8 = readSmallFile(io, gpa, status_path, 128) catch null;
-        defer if (status_buf) |b| gpa.free(b);
-
-        const info = parseBatteryInfo(cap_buf, level_buf, if (status_buf) |b| b else "") orelse return;
+        const list = scanBatteries(io, gpa, self.cfg.battery);
+        const dev = worstBattery(&list) orelse return;
+        const info = dev.info;
         if (self.cfg.icon) |ic| {
             self.setIcon(ic);
         } else if (info.charging) {
@@ -328,13 +309,7 @@ pub const BlockState = struct {
             self.setValueFmt("{d}%", .{pct});
             self.state = stateLow(@floatFromInt(pct), config.effectiveWarning(self.cfg), config.effectiveCritical(self.cfg));
         } else if (info.level) |level| {
-            self.setValue(switch (level) {
-                .critical => "Critical",
-                .low => "Low",
-                .normal => "Normal",
-                .high => "High",
-                .full => "Full",
-            });
+            self.setValue(batteryLevelLabel(level));
             self.state = switch (level) {
                 .critical => .critical,
                 .low => .warning,
@@ -683,6 +658,33 @@ pub const BatteryInfo = struct {
     charging: bool = false,
 };
 
+pub const max_batteries = 8;
+
+pub const BatteryDevice = struct {
+    id_buf: [64]u8 = undefined,
+    id_len: usize = 0,
+    name_buf: [128]u8 = undefined,
+    name_len: usize = 0,
+    status_buf: [32]u8 = undefined,
+    status_len: usize = 0,
+    info: BatteryInfo = .{},
+
+    pub fn id(self: *const BatteryDevice) []const u8 {
+        return self.id_buf[0..self.id_len];
+    }
+    pub fn name(self: *const BatteryDevice) []const u8 {
+        return self.name_buf[0..self.name_len];
+    }
+    pub fn status(self: *const BatteryDevice) []const u8 {
+        return self.status_buf[0..self.status_len];
+    }
+};
+
+pub const BatteryList = struct {
+    devices: [max_batteries]BatteryDevice,
+    count: usize = 0,
+};
+
 fn parseBatteryLevel(text: []const u8) ?BatteryLevel {
     const s = std.mem.trim(u8, text, " \t\r\n");
     if (std.ascii.eqlIgnoreCase(s, "critical")) return .critical;
@@ -710,6 +712,125 @@ pub fn parseBatteryInfo(capacity_text: ?[]const u8, level_text: ?[]const u8, sta
 
 pub fn parseBattery(capacity_text: []const u8, status_text: []const u8) ?BatteryInfo {
     return parseBatteryInfo(capacity_text, null, status_text);
+}
+
+pub fn batteryLevelLabel(level: BatteryLevel) []const u8 {
+    return switch (level) {
+        .critical => "Critical",
+        .low => "Low",
+        .normal => "Normal",
+        .high => "High",
+        .full => "Full",
+    };
+}
+
+pub fn batteryScore(info: BatteryInfo) u8 {
+    if (info.percent) |p| return p;
+    if (info.level) |level| {
+        return switch (level) {
+            .critical => 0,
+            .low => 20,
+            .normal => 50,
+            .high => 80,
+            .full => 100,
+        };
+    }
+    return 100;
+}
+
+fn readBatteryDevice(io: Io, gpa: std.mem.Allocator, base: []const u8, id: []const u8, fallback_name: []const u8) ?BatteryDevice {
+    var cap_path_buf: [560]u8 = undefined;
+    var level_path_buf: [560]u8 = undefined;
+    var status_path_buf: [560]u8 = undefined;
+    var model_path_buf: [560]u8 = undefined;
+    const cap_path = std.mem.print(&cap_path_buf, "{s}/capacity", .{base}) catch return null;
+    const level_path = std.mem.print(&level_path_buf, "{s}/capacity_level", .{base}) catch return null;
+    const status_path = std.mem.print(&status_path_buf, "{s}/status", .{base}) catch return null;
+    const model_path = std.mem.print(&model_path_buf, "{s}/model_name", .{base}) catch return null;
+
+    const cap_buf: ?[]u8 = readSmallFile(io, gpa, cap_path, 128) catch null;
+    defer if (cap_buf) |b| gpa.free(b);
+    const level_buf: ?[]u8 = readSmallFile(io, gpa, level_path, 128) catch null;
+    defer if (level_buf) |b| gpa.free(b);
+    const status_buf: ?[]u8 = readSmallFile(io, gpa, status_path, 128) catch null;
+    defer if (status_buf) |b| gpa.free(b);
+    const model_buf: ?[]u8 = readSmallFile(io, gpa, model_path, 256) catch null;
+    defer if (model_buf) |b| gpa.free(b);
+
+    const info = parseBatteryInfo(cap_buf, level_buf, if (status_buf) |b| b else "") orelse return null;
+    var dev: BatteryDevice = .{ .info = info };
+    const id_n = @min(id.len, dev.id_buf.len);
+    @memcpy(dev.id_buf[0..id_n], id[0..id_n]);
+    dev.id_len = id_n;
+
+    const model_trim = if (model_buf) |b| std.mem.trim(u8, b, " \t\r\n") else "";
+    const name = if (model_trim.len > 0) model_trim else fallback_name;
+    const name_n = @min(name.len, dev.name_buf.len);
+    @memcpy(dev.name_buf[0..name_n], name[0..name_n]);
+    dev.name_len = name_n;
+
+    const status_trim = if (status_buf) |b| std.mem.trim(u8, b, " \t\r\n") else "";
+    const st = if (status_trim.len > 0) status_trim else "Unknown";
+    const st_n = @min(st.len, dev.status_buf.len);
+    @memcpy(dev.status_buf[0..st_n], st[0..st_n]);
+    dev.status_len = st_n;
+    return dev;
+}
+
+pub fn scanBatteries(io: Io, gpa: std.mem.Allocator, pin: ?[]const u8) BatteryList {
+    var list: BatteryList = .{ .devices = undefined };
+    if (pin) |target| {
+        var path_buf: [512]u8 = undefined;
+        const base = if (target.len > 0 and target[0] == '/')
+            target
+        else
+            std.mem.print(&path_buf, "/sys/class/power_supply/{s}", .{target}) catch return list;
+        const id = if (target.len > 0 and target[0] == '/') blk: {
+            const idx = std.mem.lastIndexOfScalar(u8, target, '/') orelse break :blk target;
+            break :blk target[idx + 1 ..];
+        } else target;
+        if (readBatteryDevice(io, gpa, base, id, id)) |dev| {
+            list.devices[0] = dev;
+            list.count = 1;
+        }
+        return list;
+    }
+
+    var dir = std.Io.Dir.openDirAbsolute(io, "/sys/class/power_supply", .{ .iterate = true }) catch return list;
+    defer dir.close(io);
+    var it = dir.iterate();
+    while (it.next(io) catch null) |entry| {
+        if (list.count >= max_batteries) break;
+        var type_buf: [512]u8 = undefined;
+        const type_path = std.mem.print(&type_buf, "/sys/class/power_supply/{s}/type", .{entry.name}) catch continue;
+        const type_text = readSmallFile(io, gpa, type_path, 64) catch continue;
+        const is_battery = std.ascii.eqlIgnoreCase(std.mem.trim(u8, type_text, " \t\r\n"), "Battery");
+        gpa.free(type_text);
+        if (!is_battery) continue;
+
+        var base_buf: [512]u8 = undefined;
+        const base = std.mem.print(&base_buf, "/sys/class/power_supply/{s}", .{entry.name}) catch continue;
+        if (readBatteryDevice(io, gpa, base, entry.name, entry.name)) |dev| {
+            list.devices[list.count] = dev;
+            list.count += 1;
+        }
+    }
+    return list;
+}
+
+pub fn worstBattery(list: *const BatteryList) ?*const BatteryDevice {
+    if (list.count == 0) return null;
+    var best_idx: usize = 0;
+    var best_score = batteryScore(list.devices[0].info);
+    var i: usize = 1;
+    while (i < list.count) : (i += 1) {
+        const score = batteryScore(list.devices[i].info);
+        if (score < best_score) {
+            best_score = score;
+            best_idx = i;
+        }
+    }
+    return &list.devices[best_idx];
 }
 
 // --- time -------------------------------------------------------------------------
@@ -1210,4 +1331,16 @@ test "weather template expansion and JSON path extraction" {
     const v2 = (try extractJsonPathValue(a, json, "list.0.v")).?;
     try std.testing.expectEqualStrings("ok", v2);
     try std.testing.expect((try extractJsonPathValue(a, json, "missing.path")) == null);
+}
+
+test "battery ranking picks lowest/worst device" {
+    var list: BatteryList = .{ .devices = undefined };
+    list.devices[0].info = .{ .percent = 80 };
+    list.devices[1].info = .{ .level = .low };
+    list.devices[2].info = .{ .level = .critical };
+    list.count = 3;
+    const worst = worstBattery(&list).?;
+    try std.testing.expectEqual(@as(?BatteryLevel, .critical), worst.info.level);
+    try std.testing.expectEqual(@as(u8, 0), batteryScore(list.devices[2].info));
+    try std.testing.expectEqual(@as(u8, 80), batteryScore(list.devices[0].info));
 }
