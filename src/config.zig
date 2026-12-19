@@ -15,14 +15,14 @@ pub const Kind = enum {
     weather,
 };
 
-pub const PopupKind = enum {
+pub const WidgetKind = enum {
     volume,
     calendar,
     disk,
 };
 
 pub const Action = union(enum) {
-    popup: PopupKind,
+    widget: WidgetKind,
     layout_next: void,
 };
 
@@ -125,7 +125,7 @@ pub const VolumeConfig = struct {
     percent_y: i32 = 28,
 };
 
-pub const DiskPopupConfig = struct {
+pub const DiskConfig = struct {
     width: i32 = 480,
     row_height: i32 = 28,
     margin: i32 = 10,
@@ -134,7 +134,7 @@ pub const DiskPopupConfig = struct {
     numbers_gap: i32 = 10,
 };
 
-pub const PopupsConfig = struct {
+pub const WidgetsConfig = struct {
     /// Popup/centered background; null uses the sway bar background from
     /// GET_BAR_CONFIG, falling back to #1e1e2e.
     background: ?[]const u8 = null,
@@ -143,20 +143,20 @@ pub const PopupsConfig = struct {
     border: []const u8 = "#585b70",
     calendar: CalendarConfig = .{},
     volume: VolumeConfig = .{},
-    disk: DiskPopupConfig = .{},
+    disk: DiskConfig = .{},
 };
 
 pub const Config = struct {
     bar_height: i32 = 25,
     bar_gap: i32 = 4,
-    popup_margin: i32 = 4,
+    widget_margin: i32 = 4,
     edge_padding: i32 = 8,
     /// Optional Pango font description override for native popup text. When
     /// null, the font is read from the running sway bar config via sway IPC
     /// (GET_BAR_CONFIG), falling back to `default_font`.
     font: ?[]const u8 = null,
     theme: Theme = .{},
-    popups: PopupsConfig = .{},
+    widgets: WidgetsConfig = .{},
     blocks: []const BlockConfig = &default_blocks,
 };
 
@@ -179,7 +179,7 @@ pub const default_blocks = [_]BlockConfig{
     .{
         .kind = .sound,
         .clicks = &.{
-            .{ .button = 1, .action = .{ .popup = .volume } },
+            .{ .button = 1, .action = .{ .widget = .volume } },
             .{ .button = 3, .cmd = "pavucontrol" },
         },
     },
@@ -190,7 +190,7 @@ pub const default_blocks = [_]BlockConfig{
     .{
         .kind = .time,
         .format = "%a %d/%m %R",
-        .clicks = &.{.{ .button = 1, .action = .{ .popup = .calendar } }},
+        .clicks = &.{.{ .button = 1, .action = .{ .widget = .calendar } }},
     },
 };
 
@@ -301,7 +301,7 @@ test "default config preserves current bar blocks and theme" {
     try std.testing.expectEqualStrings("cpu", effectiveName(&cfg.blocks[0]));
     try std.testing.expectEqualStrings("wlp7s0", cfg.blocks[2].device.?);
     try std.testing.expectEqualStrings("foot -e btop", cfg.blocks[0].clicks[0].cmd.?);
-    try std.testing.expectEqual(Action{ .popup = .calendar }, cfg.blocks[5].clicks[0].action.?);
+    try std.testing.expectEqual(Action{ .widget = .calendar }, cfg.blocks[5].clicks[0].action.?);
     try std.testing.expectEqualStrings("#89b4fa", cfg.theme.info_bg);
     try std.testing.expectEqual(@as(?[]const u8, null), cfg.font);
     try std.testing.expectEqual(@as(u32, 1000), effectiveInterval(&cfg.blocks[0]));
@@ -390,7 +390,7 @@ test "popup config parses colors, calendar and volume layouts" {
     defer arena_inst.deinit();
     const source: [:0]const u8 =
         \\.{
-        \\    .popups = .{
+        \\    .widgets = .{
         \\        .background = "#111111",
         \\        .surface = "#222222",
         \\        .surface_alt = "#333333",
@@ -401,17 +401,17 @@ test "popup config parses colors, calendar and volume layouts" {
         \\}
     ;
     const cfg = try parseZon(gpa, arena_inst.allocator(), source);
-    try std.testing.expectEqualStrings("#111111", cfg.popups.background.?);
-    try std.testing.expectEqualStrings("#222222", cfg.popups.surface);
-    try std.testing.expectEqualStrings("#444444", cfg.popups.border);
-    try std.testing.expectEqual(@as(i32, 240), cfg.popups.calendar.width);
-    try std.testing.expectEqual(WeekStart.sunday, cfg.popups.calendar.week_start);
-    try std.testing.expectEqualStrings("sink_1", cfg.popups.volume.sink.?);
-    try std.testing.expectEqual(@as(i32, 6), cfg.popups.volume.rail_width);
-    try std.testing.expectEqual(@as(i32, 120), cfg.popups.volume.rail_h);
+    try std.testing.expectEqualStrings("#111111", cfg.widgets.background.?);
+    try std.testing.expectEqualStrings("#222222", cfg.widgets.surface);
+    try std.testing.expectEqualStrings("#444444", cfg.widgets.border);
+    try std.testing.expectEqual(@as(i32, 240), cfg.widgets.calendar.width);
+    try std.testing.expectEqual(WeekStart.sunday, cfg.widgets.calendar.week_start);
+    try std.testing.expectEqualStrings("sink_1", cfg.widgets.volume.sink.?);
+    try std.testing.expectEqual(@as(i32, 6), cfg.widgets.volume.rail_width);
+    try std.testing.expectEqual(@as(i32, 120), cfg.widgets.volume.rail_h);
     // Defaults remain for unspecified blocks/fields.
-    try std.testing.expectEqual(@as(i32, 20), cfg.popups.volume.knob_width);
-    try std.testing.expectEqual(@as(i32, 480), cfg.popups.disk.width);
+    try std.testing.expectEqual(@as(i32, 20), cfg.widgets.volume.knob_width);
+    try std.testing.expectEqual(@as(i32, 480), cfg.widgets.disk.width);
     try std.testing.expectEqual(@as(usize, 6), cfg.blocks.len);
 }
 

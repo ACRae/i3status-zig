@@ -78,11 +78,11 @@ fn runDf(gpa: std.mem.Allocator, io: Io, mountpoint: []const u8) ?blocks.DiskInf
 }
 
 pub const Widget = struct {
-    layout: config.DiskPopupConfig = .{},
+    layout: config.DiskConfig = .{},
     entries: [max_entries]Entry = undefined,
     count: usize = 0,
 
-    pub fn init(io: Io, gpa: std.mem.Allocator, layout: *const config.DiskPopupConfig) Widget {
+    pub fn init(io: Io, gpa: std.mem.Allocator, layout: *const config.DiskConfig) Widget {
         var w = Widget{ .layout = layout.* };
         w.discover(io, gpa);
         return w;

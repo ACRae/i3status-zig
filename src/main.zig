@@ -394,8 +394,8 @@ test {
     _ = @import("popup/manager.zig");
     _ = @import("popup/wayland.zig");
     _ = @import("popup/ui.zig");
-    _ = @import("calendar/calendar.zig");
-    _ = @import("volume/volume.zig");
+    _ = @import("widgets/calendar.zig");
+    _ = @import("widgets/volume.zig");
     _ = @import("centered/centered.zig");
-    _ = @import("disk/disk.zig");
+    _ = @import("widgets/disk.zig");
 }

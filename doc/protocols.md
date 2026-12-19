@@ -135,7 +135,7 @@ surfaces created directly by the status generator over `$WAYLAND_DISPLAY`:
   keyboard interactivity exclusive). Surface buffers are XRGB8888 wl_shm buffers.
 * Placement: click-geometry math anchored under the clicked logical block (for split
   icon/value blocks the full logical block is used, not just the clicked slot), clamped to the
-  focused output with `popup_margin`; `y = output.y + bar_height + gap`. Margins sent to
+  focused output with `widget_margin`; `y = output.y + bar_height + gap`. Margins sent to
   layer-shell are output-local (absolute position minus focused output origin).
 * Rendering: hard-edged Cairo rectangles only (no rounded corners/curves); text is rendered
   at runtime with Pango/Cairo using the running sway bar's font (read via sway IPC

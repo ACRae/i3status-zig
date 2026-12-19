@@ -60,10 +60,11 @@ src/popup/          popup host + shared UI/rendering infrastructure
   ui.zig            shared Rect/Rgb/Palette/Cairo Canvas
   text.zig          Pango/Cairo text rendering matching swaybar font options
   wayland.zig       minimal raw Wayland client (wl_shm, layer-shell, seat/pointer/keyboard)
-src/calendar/       calendar popup widget (date math, month grid, hit testing)
-src/volume/         vertical volume popup widget (wpctl, slim rail, hit testing)
+src/widgets/        native widget modules
+  calendar.zig      calendar widget (date math, month grid, hit testing)
+  volume.zig        vertical volume widget (wpctl, slim rail, hit testing)
+  disk.zig          disk usage widget (all local disks, deduped)
 src/centered/       unique top-center layer-shell bar item (`.centered = true`)
-src/disk/           disk usage popup widget (all local disks, deduped)
 build.zig(+.zon)    build; `zig build test` runs unit tests
 flake.nix           package (zigStdenv + zig.hook, ReleaseSafe) and dev shell
 tools/zig_probe.zig hermetic Zig 0.17 API probe (`zig test tools/zig_probe.zig`)

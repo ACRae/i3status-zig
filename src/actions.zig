@@ -180,7 +180,7 @@ fn makePopupRequest(
         cfg.bar_height,
         cfg.bar_gap,
         cfg.edge_padding,
-        cfg.popup_margin,
+        cfg.widget_margin,
     );
     return .{
         .kind = kind,
@@ -221,7 +221,7 @@ pub fn dispatch(
                     }
                     outcome.refresh_keyboard = true;
                 },
-                .popup => |kind| {
+                .widget => |kind| {
                     const centre: ?f64 = if (event.width > 0) logicalCenter(block, event) else null;
                     const popup_kind: popup.Kind = switch (kind) {
                         .calendar => .calendar,
@@ -302,12 +302,12 @@ test "default clicks map time to calendar, sound left to volume, right to pavuco
     const cfg: config.Config = .{};
     const time_block = findClickConfig(&cfg, .{ .name = "time", .button = 1 }).?;
     try std.testing.expectEqual(config.Kind.time, time_block.kind);
-    try std.testing.expectEqual(config.Action{ .popup = .calendar }, time_block.clicks[0].action.?);
+    try std.testing.expectEqual(config.Action{ .widget = .calendar }, time_block.clicks[0].action.?);
 
     const sound_block = findClickConfig(&cfg, .{ .name = "sound", .button = 1 }).?;
     try std.testing.expectEqual(config.Kind.sound, sound_block.kind);
     try std.testing.expectEqual(@as(usize, 2), sound_block.clicks.len);
-    try std.testing.expectEqual(config.Action{ .popup = .volume }, sound_block.clicks[0].action.?);
+    try std.testing.expectEqual(config.Action{ .widget = .volume }, sound_block.clicks[0].action.?);
     try std.testing.expectEqualStrings("pavucontrol", sound_block.clicks[1].cmd.?);
 
     try std.testing.expect(findClickConfig(&cfg, .{ .name = "missing", .button = 1 }) == null);

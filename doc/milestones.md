@@ -20,7 +20,7 @@ day-to-day loop.
 | M5 | Polish, packaging, release | CLI/config/errors, live bar check, `nix build` clean, README/docs, tag | planned |
 | M6 | Native popup widgets | Native layer-shell calendar replaces gsimplecal; sound left-click opens vertical slider volume widget, right-click pavucontrol; runtime Pango/Cairo text matching bar; hard edges | **done** (live tested) |
 | M7 | Centered bar item | `.centered = true` allowed on at most one block; rendered at exact horizontal output centre via top-anchored layer-shell surface; clicks/popups work | **done** (live tested) |
-| M8 | Configurable presentation | `.popups` colors/background, calendar layout + week start, volume sink + geometry; bar colors/metrics read from sway bar config; thresholds centralized | **done** (live tested) |
+| M8 | Configurable presentation | `.widgets` colors/background, calendar layout + week start, volume sink + geometry; bar colors/metrics read from sway bar config; thresholds centralized | **done** (live tested) |
 | M9 | Battery, disk popup, configurable weather | Battery `capacity_level` fallback; disk block + all-disks usage popup; weather HTTP configured via API/credentials/headers/locations/value_path | **done** (live tested) |
 
 ## M0 — Repo scaffold and handover docs (done)
@@ -120,9 +120,9 @@ Deliverables implemented and live-tested:
   layer-shell, SCM_RIGHTS memfd buffers).
 * `src/popup/manager.zig`: generic layer-shell popup host (surface lifecycle, shm buffers,
   pointer/keyboard events, widget dispatch); `src/popup/ui.zig` shared Cairo canvas/palette.
-* `src/calendar/calendar.zig`: native calendar widget (date math, month grid, today highlight,
+* `src/widgets/calendar.zig`: native calendar widget (date math, month grid, today highlight,
   prev/next, title reset, Monday start, Esc/click-outside/toggle close).
-* `src/volume/volume.zig`: native vertical volume widget (slim 4px rail, rectangular knob,
+* `src/widgets/volume.zig`: native vertical volume widget (slim 4px rail, rectangular knob,
   click/drag sets default sink via `wpctl`, unmutes, updates bar).
 * `src/popup/text.zig`: runtime Pango/Cairo text rendering with swaybar's font description
   (read from the running sway bar via sway IPC `GET_BAR_CONFIG`, optional config `font`
@@ -146,14 +146,14 @@ Deliverables implemented and live-tested:
 
 ## M8 — Configurable presentation (done)
 
-* `config.popups`: `background` (null = sway `GET_BAR_CONFIG` background), `surface`,
+* `config.widgets`: `background` (null = sway `GET_BAR_CONFIG` background), `surface`,
   `surface_alt`, `border`, `calendar` layout (`width`, `height`, margins, header/weekday/grid,
   cells, `week_start`), `volume` layout (`sink`, sizes, rail, knob positions).
 * `src/sway.zig`: `BarInfo` parses font, background/statusline colors, bar height and edge
   padding from `GET_BAR_CONFIG`; popup/centered managers use config overrides + sway values.
-* `src/volume/volume.zig` uses the configured sink (`popups.volume.sink` → sound block
+* `src/widgets/volume.zig` uses the configured sink (`widgets.volume.sink` → sound block
   `sink` → `@DEFAULT_AUDIO_SINK@`) and configured geometry.
-* `src/calendar/calendar.zig` uses configured geometry and Sunday/Monday week start.
+* `src/widgets/calendar.zig` uses configured geometry and Sunday/Monday week start.
 * `src/blocks.zig` uses shared effective threshold helpers from `config.zig` (CPU/disk/battery).
 
 ## M9 — Battery, disk popup, configurable weather (done)

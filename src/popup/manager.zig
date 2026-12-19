@@ -11,9 +11,9 @@ const config = @import("../config.zig");
 const sway = @import("../sway.zig");
 const wayland = @import("wayland.zig");
 const ui = @import("ui.zig");
-const calendar_widget = @import("../calendar/calendar.zig");
-const volume_widget = @import("../volume/volume.zig");
-const disk_widget = @import("../disk/disk.zig");
+const calendar_widget = @import("../widgets/calendar.zig");
+const volume_widget = @import("../widgets/volume.zig");
+const disk_widget = @import("../widgets/disk.zig");
 
 pub const Kind = enum { calendar, volume, disk };
 
@@ -26,9 +26,9 @@ pub const Request = struct {
 
 pub fn widgetSize(kind: Kind, cfg: *const config.Config) struct { width: i32, height: i32 } {
     return switch (kind) {
-        .calendar => .{ .width = cfg.popups.calendar.width, .height = cfg.popups.calendar.height },
-        .volume => .{ .width = cfg.popups.volume.width, .height = cfg.popups.volume.height },
-        .disk => .{ .width = cfg.popups.disk.width, .height = 0 }, // actual height computed by widget
+        .calendar => .{ .width = cfg.widgets.calendar.width, .height = cfg.widgets.calendar.height },
+        .volume => .{ .width = cfg.widgets.volume.width, .height = cfg.widgets.volume.height },
+        .disk => .{ .width = cfg.widgets.disk.width, .height = 0 }, // actual height computed by widget
     };
 }
 
@@ -134,7 +134,7 @@ pub const Manager = struct {
 
     fn effectivePalette(self: *const Manager) ui.Palette {
         const bar_bg: ?[]const u8 = if (self.bar_info) |info| info.background else null;
-        return ui.Palette.fromConfig(&self.cfg.theme, &self.cfg.popups, bar_bg);
+        return ui.Palette.fromConfig(&self.cfg.theme, &self.cfg.widgets, bar_bg);
     }
 
     fn soundSink(cfg: *const config.Config) ?[]const u8 {
@@ -183,9 +183,9 @@ pub const Manager = struct {
         self.keyboard_focused = false;
         self.needs_redraw = false;
         self.widget = switch (req.kind) {
-            .calendar => .{ .calendar = calendar_widget.Widget.init(self.io, self.gpa, &self.cfg.popups.calendar) },
-            .volume => .{ .volume = volume_widget.Widget.init(self.io, self.gpa, &self.cfg.popups.volume, soundSink(self.cfg)) },
-            .disk => .{ .disk = disk_widget.Widget.init(self.io, self.gpa, &self.cfg.popups.disk) },
+            .calendar => .{ .calendar = calendar_widget.Widget.init(self.io, self.gpa, &self.cfg.widgets.calendar) },
+            .volume => .{ .volume = volume_widget.Widget.init(self.io, self.gpa, &self.cfg.widgets.volume, soundSink(self.cfg)) },
+            .disk => .{ .disk = disk_widget.Widget.init(self.io, self.gpa, &self.cfg.widgets.disk) },
         };
         const size = measureWidget(&self.widget.?, self.cfg);
         self.width = size.width;

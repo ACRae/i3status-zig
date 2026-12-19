@@ -105,7 +105,7 @@ pub const Manager = struct {
 
     fn effectivePalette(self: *const Manager) ui.Palette {
         const bar_bg: ?[]const u8 = if (self.bar_info) |info| info.background else null;
-        return ui.Palette.fromConfig(&self.cfg.theme, &self.cfg.popups, bar_bg);
+        return ui.Palette.fromConfig(&self.cfg.theme, &self.cfg.widgets, bar_bg);
     }
 
     fn connect(self: *Manager) !void {

@@ -100,7 +100,7 @@ All fields are optional; missing fields use the defaults below.
     .bar_height = 25,
     .bar_gap = 4,
     // .font = "JetBrainsMono Nerd Font 10.5", # optional override; default from sway bar config
-    .popup_margin = 4,
+    .widget_margin = 4,
     .edge_padding = 8,
     .theme = .{
         .foreground = "#cdd6f4",
@@ -111,7 +111,7 @@ All fields are optional; missing fields use the defaults below.
         .critical_bg = "#f38ba8",
         .state_fg = "#1e1e2e",
     },
-    .popups = .{
+    .widgets = .{
         .background = null,
         .surface = "#313244",
         .surface_alt = "#45475a",
@@ -134,7 +134,7 @@ All fields are optional; missing fields use the defaults below.
         .{
             .kind = .sound,
             .clicks = .{
-                .{ .button = 1, .action = .{ .popup = .volume } },
+                .{ .button = 1, .action = .{ .widget = .volume } },
                 .{ .button = 3, .cmd = "pavucontrol" },
             },
         },
@@ -146,10 +146,10 @@ All fields are optional; missing fields use the defaults below.
             .kind = .time,
             .format = "%a %d/%m %R",
             // .centered = true, // at most one block; renders at output centre
-            .clicks = .{ .{ .button = 1, .action = .{ .popup = .calendar } } },
+            .clicks = .{ .{ .button = 1, .action = .{ .widget = .calendar } } },
         },
         // Optional, off by default:
-        // .{ .kind = .disk, .mount = "/", .clicks = .{ .{ .button = 1, .action = .{ .popup = .disk } } } },
+        // .{ .kind = .disk, .mount = "/", .clicks = .{ .{ .button = 1, .action = .{ .widget = .disk } } } },
         // .{ .kind = .battery, .battery = "BAT0" },
         // .{
         //     .kind = .weather,
@@ -164,12 +164,12 @@ All fields are optional; missing fields use the defaults below.
 }
 ```
 
-Top-level fields: `bar_height`, `bar_gap`, `popup_margin`, `edge_padding`, `theme`,
-`popups`, `blocks`, and optional `font`. By default native popup text uses the running sway
+Top-level fields: `bar_height`, `bar_gap`, `widget_margin`, `edge_padding`, `theme`,
+`widgets`, `blocks`, and optional `font`. By default native popup text uses the running sway
 bar's font, read via sway IPC (`GET_BAR_CONFIG`), falling back to
 `JetBrainsMono Nerd Font 10.5`; setting `font` overrides it.
 
-`popups` configures the native widgets and centered item: `background` (null = sway bar
+`widgets` configures the native widgets and centered item: `background` (null = sway bar
 background from `GET_BAR_CONFIG`, fallback `#1e1e2e`), `surface`/`surface_alt`/`border`
 (Catppuccin surface colors), `calendar` (width, height, margins, header/weekday/grid/cell
 geometry, `week_start = .monday` or `.sunday`), `volume` (`sink` — null uses the sound
@@ -187,8 +187,8 @@ placeholders; `value_path` is a dot-separated JSON path into the API response.
 
 Click actions: each click entry has `button` (X11 button number: 1 left, 2 middle, 3 right,
 4–7 wheel, 8/9 side/extra; `0` matches any button), and either `cmd` (run via `/bin/sh -c`
-with the geometry env vars below) or `action` (`.{ .popup = .volume }`,
-`.{ .popup = .calendar }` or `.layout_next`). Custom `cmd` scripts work for any matching
+with the geometry env vars below) or `action` (`.{ .widget = .volume }`,
+`.{ .widget = .calendar }` or `.layout_next`). Custom `cmd` scripts work for any matching
 button on normal and centered blocks. External commands are spawned detached and reaped off
 the output loop.
 Default mapping: time left-click opens the native calendar, sound left-click opens the native
@@ -213,7 +213,7 @@ item keeps its block formatting, theme/state backgrounds, refresh interval and c
 its clicks synthesize normal `I3S_*` geometry centred on the output, so the calendar popup
 opens centred beneath it. Multi-output anchoring uses the focused output (same v1 limitation).
 
-### Disk usage popup (`.{ .popup = .disk }`)
+### Disk usage popup (`.{ .widget = .disk }`)
 
 The disk popup lists local real filesystems (ext/xfs/btrfs/vfat/exfat/ntfs/f2fs) with one
 row each: mountpoint name on the left, a horizontal usage bar in the middle, and
