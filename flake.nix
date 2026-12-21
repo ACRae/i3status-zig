@@ -10,7 +10,7 @@
     in
     {
       # Keep in sync with build.zig.zon (nixpkgs has no ZON parser).
-      version = "0.1.6";
+      version = "0.1.7";
 
       packages = forAllSystems (pkgs: rec {
         i3status-zig = pkgs.zigStdenv.mkDerivation {

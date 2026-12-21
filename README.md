@@ -22,7 +22,7 @@ status line) and is out of scope.
 
 ## Status
 
-**v0.1.6** — all milestones M0–M11 are implemented and live-tested in swaybar: the i3bar
+**v0.1.7** — all milestones M0–M11 are implemented and live-tested in swaybar: the i3bar
 protocol loop, keyboard layout over direct sway IPC, core blocks, fixed-width slots, click
 geometry and built-in actions, a unique centered bar item, native layer-shell widgets
 (calendar, volume, disk, battery, Wi-Fi), configurable presentation and HTTP weather, and
@@ -31,8 +31,9 @@ explicitly on native surfaces; v0.1.2 makes keyboard layout codes config-driven 
 hardcoded language-name fallback; v0.1.3 makes external click actions single-instance per
 command; v0.1.4 adds the removable-storage block and tree popup widget; v0.1.5 redesigns the
 popup with full mount paths and auto-closes it after ejecting the last device; v0.1.6 shows
-`iso9660`/`udf` mounts in the disk popup and gives each disk row a full-width usage bar. See
-[CHANGELOG.md](CHANGELOG.md), [doc/plan.md](doc/plan.md),
+`iso9660`/`udf` mounts in the disk popup and gives each disk row a full-width usage bar;
+v0.1.7 hides the centered item in fullscreen and shows the hand cursor on it only when it has
+a left-click action. See [CHANGELOG.md](CHANGELOG.md), [doc/plan.md](doc/plan.md),
 [doc/milestones.md](doc/milestones.md), [doc/protocols.md](doc/protocols.md) and the
 [handover notes](doc/handover.md).
 

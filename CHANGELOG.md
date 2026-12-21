@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.7 — 2026-12-21
 
 - Move the centered bar item to the same bottom layer-shell layer as swaybar, so sway hides
   it together with the bar when a window is fullscreen (workspace or global fullscreen).
