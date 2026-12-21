@@ -238,7 +238,8 @@ External click commands receive the parent environment plus:
 Setting `.centered = true` on a block moves it out of the right-aligned i3bar status array
 into a persistent native layer-shell surface anchored to the top edge. Layer-shell centres a
 top-anchored surface with no left/right anchor horizontally, so the item sits at the exact
-output centre (960px on a 1920px output) regardless of tray width or other blocks. Only one
+output centre (960px on a 1920px output) regardless of tray width or other blocks. It uses
+the same bottom layer as swaybar, so sway hides it together with the bar in fullscreen. Only one
 block may set `centered`; multiple entries are rejected as an invalid config. The centered
 item keeps its block formatting, theme/state backgrounds, refresh interval and click actions;
 its clicks synthesize normal `I3S_*` geometry centred on the output, so the calendar popup

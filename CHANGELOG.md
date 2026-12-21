@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Move the centered bar item to the same bottom layer-shell layer as swaybar, so sway hides
+  it together with the bar when a window is fullscreen (workspace or global fullscreen).
+
 ## v0.1.6 — 2026-12-19
 
 - Include mounted `iso9660`/`udf` filesystems in the disk popup (e.g. a mounted SD card/USB

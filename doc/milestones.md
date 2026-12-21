@@ -139,8 +139,9 @@ Deliverables implemented and live-tested:
 ## M7 — Centered bar item (done)
 
 * Config: `BlockConfig.centered: bool = false`, validated so at most one block has it.
-* `src/centered/centered.zig`: persistent overlay-layer surface anchored top only (no left/right
-  anchor → compositor centres horizontally) at bar height; renders the block's protocol slots
+* `src/centered/centered.zig`: persistent bottom-layer surface anchored top only (no left/right
+  anchor → compositor centres horizontally; same bottom layer as swaybar so it hides in
+  fullscreen) at bar height; renders the block's protocol slots
   with Cairo/Pango using bar background/text/state colors; pointer clicks synthesize normal
   click geometry centred on the output so calendar popups open under the centered item.
 * `src/main.zig`: centered states are skipped in the right-aligned status array and updated via

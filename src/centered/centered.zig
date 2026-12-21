@@ -167,7 +167,7 @@ pub const Manager = struct {
         try b.putU32(layer_id);
         try b.putU32(surface_id);
         try b.putU32(0); // compositor-chosen output
-        try b.putU32(3); // overlay layer (above swaybar)
+        try b.putU32(1); // bottom layer like swaybar (hidden by sway in fullscreen)
         try b.string("i3status-zig-centered");
         try d.send(b.finish(), null);
 

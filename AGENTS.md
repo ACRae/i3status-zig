@@ -179,7 +179,8 @@ Full details and snippets: `doc/zig-0.17.md`. Highlights:
   with wl_shm: hard-edged Cairo rectangles and runtime Pango/Cairo text with the bar's font
   options, no GTK/gsimplecal dependency. A block marked `.centered = true` (at most one,
   validated) is removed from the right-aligned status array and rendered by a persistent
-  top-anchored layer-shell surface (no left/right anchor => compositor centres it). Popup
+  top-anchored bottom-layer surface like swaybar (no left/right anchor => compositor centres
+  it; hidden by sway in fullscreen). Popup
   placement uses the click geometry + focused output from sway IPC. Wi-Fi keyboard input uses
   xkbcommon with the compositor's keymap and modifier state.
 * Keyboard layout: `swaymsg -t get_inputs` exposes `xkb_layout_names` (display names, e.g.
