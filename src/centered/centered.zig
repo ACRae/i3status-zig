@@ -113,6 +113,15 @@ pub const Manager = struct {
         self.display = try wayland.Display.connect(self.gpa, self.io, self.env);
     }
 
+    fn hasLeftClickAction(self: *const Manager) bool {
+        const state = self.state orelse return false;
+        for (state.cfg.clicks) |click| {
+            if (click.button != 0 and click.button != 1) continue;
+            if (click.action != null or click.cmd != null) return true;
+        }
+        return false;
+    }
+
     fn measureWidth(self: *Manager, state: *blocks.BlockState) i32 {
         var dummy: [4]u8 align(4) = .{ 0, 0, 0, 0 };
         var canvas = ui.Canvas.init(self.gpa, &dummy, 1, 1, self.effectiveFont()) catch return 0;
@@ -472,7 +481,7 @@ pub const Manager = struct {
                 wayland.msg.pointer_enter => {
                     if (ev.payload.len < 16) return;
                     const serial = std.mem.readInt(u32, ev.payload[0..4], .little);
-                    d.setCursorShape(serial, .pointer);
+                    d.setCursorShape(serial, if (self.hasLeftClickAction()) .pointer else .default);
                     self.pointer_x = @intFromFloat(@round(readFixed(ev.payload[8..12])));
                     self.pointer_y = @intFromFloat(@round(readFixed(ev.payload[12..16])));
                 },

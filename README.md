@@ -243,7 +243,8 @@ the same bottom layer as swaybar, so sway hides it together with the bar in full
 block may set `centered`; multiple entries are rejected as an invalid config. The centered
 item keeps its block formatting, theme/state backgrounds, refresh interval and click actions;
 its clicks synthesize normal `I3S_*` geometry centred on the output, so the calendar popup
-opens centred beneath it. Multi-output anchoring uses the focused output (same v1 limitation).
+opens centred beneath it. Its cursor shows the pointer hand only when a left-click action is
+configured. Multi-output anchoring uses the focused output (same v1 limitation).
 
 ### Disk usage popup (`.{ .widget = .disk }`)
 
@@ -299,9 +300,12 @@ events — swaybar/i3bar only forwards click events, not pointer motion.
 
 Native surfaces also set their cursor explicitly with `wp_cursor_shape_manager_v1`: the
 default arrow over popup backgrounds and non-interactive areas, a pointer hand over
-interactive items and the centered clickable bar item. This prevents the compositor's
-previous cursor image (for example a text I-beam from an editor) from leaking into popups
-when the pointer enters from another window.
+interactive items and the centered bar item when it has a left-click action. This prevents the
+compositor's previous cursor image (for example a text I-beam from an editor) from leaking
+into popups when the pointer enters from another window. Normal swaybar blocks are rendered
+by swaybar itself, which always sets the default arrow cursor and has no per-block cursor
+field in the i3bar protocol; showing a hand cursor there would require patching swaybar or
+rendering the status line natively.
 
 ### Native popup widgets
 

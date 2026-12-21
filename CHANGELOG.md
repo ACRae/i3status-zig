@@ -4,6 +4,8 @@
 
 - Move the centered bar item to the same bottom layer-shell layer as swaybar, so sway hides
   it together with the bar when a window is fullscreen (workspace or global fullscreen).
+- Show the pointer-hand cursor over the centered bar item only when it has a left-click action
+  (default arrow otherwise).
 
 ## v0.1.6 — 2026-12-19
 
