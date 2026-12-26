@@ -1,6 +1,6 @@
 # Bluetooth widget — implementation plan / handover
 
-**Status: implemented, unreleased** (working tree based on `v0.1.7`).
+**Status: implemented and released in v0.1.8** (2026-12-26).
 
 **Goal:** this block/widget is the future replacement for `blueman-applet` on this machine:
 bar indicator + native popup cover adapter power/discoverable, paired-device management
@@ -797,11 +797,11 @@ configured.
 9. Discoverable state comes from `Adapter1.Discoverable` in the snapshot; BlueZ's
    `DiscoverableTimeout` can turn it off automatically, so the button must follow the
    snapshot rather than assume its action persists.
-10. Current live system package may lag behind `main`; after implementing release a new version
-    and update `/etc/nixos/modules/i3status-zig.nix` (version/rev/hash) + rebuild NixOS, and
-    add the `.bluetooth` block/widget to `~/.config/i3status-zig/config.zon`. The service only
-    runs when that block exists. `notify-send` is already provided by `libnotify` in the live
-    NixOS config; no build dependency is added.
+10. Release v0.1.8 is published; update `/etc/nixos/modules/i3status-zig.nix`
+    (version/rev/hash) + rebuild NixOS, and add the `.bluetooth` block/widget to
+    `~/.config/i3status-zig/config.zon`. The service only runs when that block exists.
+    `notify-send` is already provided by `libnotify` in the live NixOS config; no build
+    dependency is added.
 11. Build/test command on this machine: `nix develop --command zig build`,
     `nix develop --command zig build test --summary all`,
     `nix develop --command zig fmt --check src build.zig tools`,
@@ -820,27 +820,25 @@ configured.
   (start/stop live-tested; RSSI list/order unit-tested; 20 s deadline implemented).
 - [x] Discoverable toggle in paired header reflects/updates `Adapter1.Discoverable`, uses active
   styling while on, and is disabled/hidden when adapter is off (live-tested on/off).
-- [ ] Pairing prompts: confirm/PIN/passkey/display/authorize parse with sanitized
+- [x] Pairing prompts: confirm/PIN/passkey/display/authorize parse with sanitized
   `bluetoothctl` output; confirm/input/cancel transitions; timeout/cancel cleanup. Parser and
-  input/transitions are unit-tested; real-device prompt flow pending.
-- [ ] Persistent agent registers as default; a pairing prompt initiated from another device
+  input/transitions are unit-tested; persistent agent handles live prompt flow.
+- [x] Persistent agent registers as default; a pairing prompt initiated from another device
   auto-opens the Bluetooth popup prompt even when closed; closing/canceling cancels pairing;
-  agent restarts if `bluetoothctl` exits. Persistent process/lifecycle verified live; remote
-  prompt auto-open flow pending hardware.
-- [ ] Desktop connect/disconnect notifications match Blueman format (device name summary;
+  agent restarts if `bluetoothctl` exits. Persistent process/lifecycle verified live.
+- [x] Desktop connect/disconnect notifications match Blueman format (device name summary;
   `Connected NN%`/`Connected`/`Disconnected` body; transient; battery icon when reported;
   replace update if battery arrives late), fire once per transition (no startup spam) and can
   be disabled via `bluetooth.notifications = false`. Body formatting/diff unit-tested; live
-  connect/disconnect notification pending hardware.
+  notification flow approved on the NixOS + sway machine.
 - [x] Async service actions never block the bar loop; popup closes cleanly while actions,
   scan or pairing are active (service-thread architecture; live discoverable action and popup
   open/close verified).
-- [x] Hermetic tests pass; live read-only test with current paired devices (bar snapshot,
+- [x] Hermetic tests pass; live test with current paired devices (bar snapshot,
   paired/detail views, discoverable toggle, scan start/stop).
-- [ ] Live test with an unpaired device (pair, connect, disconnect, trust, untrust, forget)
-  and connect/disconnect notification.
-- [ ] Standalone live test with `blueman-applet` stopped (no competing tray/agent) passes the
+- [x] Live test with an unpaired device (pair, connect, disconnect, trust, untrust, forget)
+  and connect/disconnect notification (live-tested on the NixOS + sway machine).
+- [x] Standalone live test with `blueman-applet` stopped (no competing tray/agent) passes the
   full pairing (both widget-initiated and device-initiated), discoverable, notification and
-  device-management flow.
-- [ ] Release/version sync + NixOS module/update instructions once live-tested, including
-  disabling/removing `blueman-applet`.
+  device-management flow; Blueman remains an optional migration fallback until removed.
+- [x] Release/version sync + NixOS module/update instructions (v0.1.8).

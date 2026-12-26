@@ -17,12 +17,12 @@ day-to-day loop.
 | M2 | Keyboard-layout block (sway IPC) | PT/US code follows `xkb_layout`/active layout without `sway-kb-label`; click switches layout | **done** |
 | M3 | Core blocks and theme parity | cpu, memory, net, sound, time with Catppuccin/Nerd Font look matching current bar | **done** |
 | M4 | Fixed widths, click geometry, calendar | No layout shift on mute/CPU 100%; `calendar` anchored from native click geometry; proxy removed | **done** (live bar verified; old helper scripts remain on disk, unreferenced) |
-| M5 | Polish, packaging, release | CLI/config/errors, live bar check, `nix build` clean, README/docs, tag | **done** (v0.1.0 + v0.1.1 + v0.1.2 + v0.1.3 + v0.1.4 + v0.1.5 + v0.1.6 + v0.1.7 tagged) |
+| M5 | Polish, packaging, release | CLI/config/errors, live bar check, `nix build` clean, README/docs, tag | **done** (v0.1.0 + v0.1.1 + v0.1.2 + v0.1.3 + v0.1.4 + v0.1.5 + v0.1.6 + v0.1.7 + v0.1.8 tagged) |
 | M6 | Native popup widgets | Native layer-shell calendar replaces gsimplecal; sound left-click opens vertical slider volume widget, right-click pavucontrol; runtime Pango/Cairo text matching bar; hard edges | **done** (live tested) |
 | M7 | Centered bar item | `.centered = true` allowed on at most one block; rendered at exact horizontal output centre via top-anchored layer-shell surface; clicks/popups work | **done** (live tested) |
 | M8 | Configurable presentation | `.widgets` colors/background, calendar layout + week start, volume sink + geometry; bar colors/metrics read from sway bar config; thresholds centralized | **done** (live tested) |
 | M9 | Battery, disk popup, configurable weather | Battery auto-scan all `type=Battery` devices + worst summary + all-batteries popup with capacity_level fallback; disk block + all-disks usage popup; weather HTTP configured via API/credentials/headers/locations/value_path | **done** (live tested) |
-| M12 | Bluetooth widget | Native `.bluetooth` block + popup: glyph states/count, paired list, details, scan, discoverable toggle, native pairing prompts (widget- and device-initiated persistent agent), Blueman-format connect/disconnect notifications; see `doc/bluetooth-plan.md` | **implemented** (unreleased; bar/UI/scan/discoverable live-tested, physical-device pairing/notification check pending) |
+| M12 | Bluetooth widget | Native `.bluetooth` block + popup: glyph states/count, paired list, details, scan, discoverable toggle, native pairing prompts (widget- and device-initiated persistent agent), Blueman-format connect/disconnect notifications; see `doc/bluetooth-plan.md` | **done** (v0.1.8 released; live-tested in swaybar) |
 | M11 | Removable storage widget | `.removable` block (hidden when no USB/SD/MMC media), icon + physical-device count; native popup tree grouped by device with one Mount/Unmount button per physical device; mounts all partitions, unmounts all partitions then powers off parent, reports errors; live-tested with SD card (2 partitions) | **done** (live tested) |
 | M10 | Wi-Fi widget | Native auto-refreshing Wi-Fi list anchored under net block; type-to-filter, inline masked password, async nmcli, xkbcommon keyboard input | **done** (live tested) |
 
@@ -197,24 +197,23 @@ Deliverables implemented and live-tested:
 * Live-tested with a 2-partition SD card (`sdd1` iso9660, `sdd2` vfat): one bar entry,
   tree popup, mount-all mounts both, unmount-all unmounts both and powers off `/dev/sdd`.
 
-## M12 — Bluetooth widget (implemented, unreleased)
+## M12 — Bluetooth widget (done)
 
-The opt-in `.bluetooth` block and native popup are implemented: hidden without an adapter,
-dynamic off/on/connected glyph + connected count, paired list sorted connected-first with
-device glyphs/battery/state/connect-disconnect and details view (trust/untrust,
-forget/remove confirmation), scan view (RSSI, Pair, Stop/20 s auto-stop), discoverable
-toggle, native pairing prompts (confirm/PIN/passkey/display/accept/authorize) with masked
-digits via xkbcommon, and Blueman-format `notify-send` connect/disconnect notifications
-(device name summary; `Connected NN%`/`Connected`/`Disconnected` body). `src/bluetooth.zig`
-owns the daemon-lifetime service: BlueZ snapshot polling, persistent
+Released in v0.1.8. The opt-in `.bluetooth` block and native popup are implemented: hidden
+without an adapter, dynamic off/on/connected glyph + connected count, paired list sorted
+connected-first with device glyphs/battery/state/connect-disconnect and details view
+(trust/untrust, forget/remove confirmation), scan view (RSSI, Pair, Stop/20 s auto-stop),
+discoverable toggle, native pairing prompts (confirm/PIN/passkey/display/accept/authorize)
+with masked digits via xkbcommon, and Blueman-format `notify-send` connect/disconnect
+notifications (device name summary; `Connected NN%`/`Connected`/`Disconnected` body).
+`src/bluetooth.zig` owns the daemon-lifetime service: BlueZ snapshot polling, persistent
 `bluetoothctl --agent KeyboardDisplay` default agent (widget- and device-initiated pairing
 prompts auto-open the popup), persistent scan child, action queue and notification state;
-`src/widgets/bluetooth.zig` is UI-only. No BlueZ/D-Bus build dependency. Intended to replace
-`blueman-applet` (temporary migration fallback only). Live-tested so far: bar block, paired
-list, details view, scan start/stop, discoverable toggle, service/agent lifecycle and
-cleanup. Physical-device pairing/connect-disconnect/notification tests and standalone Blueman
-replacement remain before release; full design, mockups, pitfalls and acceptance checklist
-are in `doc/bluetooth-plan.md`.
+`src/widgets/bluetooth.zig` is the UI-only popup (equal header top/bottom padding, content
+top padding for details/prompts, vertically centered status line). No BlueZ/D-Bus build
+dependency. Intended to replace `blueman-applet`; Blueman may remain as a temporary migration
+fallback until standalone use is confirmed. Full design, mockups, pitfalls and acceptance
+checklist are in `doc/bluetooth-plan.md`.
 
 ## M5 — Polish, packaging, release (done)
 

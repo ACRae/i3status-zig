@@ -11,7 +11,7 @@ const popup = @import("popup/manager.zig");
 const centered_mod = @import("centered/centered.zig");
 const bluetooth = @import("bluetooth.zig");
 
-pub const version = "0.1.7";
+pub const version = "0.1.8";
 
 var stop_requested: std.atomic.Value(bool) = .init(false);
 

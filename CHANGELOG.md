@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased — Bluetooth widget
+## v0.1.8 — 2026-12-26
 
-See [doc/bluetooth-plan.md](doc/bluetooth-plan.md) for design notes and the live-test
-checklist. The change adds an opt-in `.bluetooth` block and native popup widget intended to
-replace `blueman-applet`:
+Adds an opt-in `.bluetooth` block and native popup widget intended to replace
+`blueman-applet`. See [doc/bluetooth-plan.md](doc/bluetooth-plan.md) for design notes and
+the acceptance checklist.
 
 - bar glyph states (off/on/connected) plus connected count, hidden without an adapter;
 - paired-device list sorted connected-first with fixed Nerd Font glyphs mapped from BlueZ
@@ -15,13 +15,13 @@ replace `blueman-applet`:
   cancel/timeout), including device-initiated pairing via a persistent `bluetoothctl`
   KeyboardDisplay agent;
 - desktop connect/disconnect notifications via `notify-send` (configurable, matching Blueman
-  format: device name / `Connected NN%` or `Disconnected`), with a
-  daemon-lifetime `src/bluetooth.zig` service owning snapshot polling, agent, scan and
-  notification state;
+  format: device name / `Connected NN%` or `Disconnected`), with a daemon-lifetime
+  `src/bluetooth.zig` service owning snapshot polling, agent, scan and notification state;
+- symmetric popup layout: equal header top/bottom padding, content top padding for details
+  and prompt views, and a vertically centered status line;
 - state read with `busctl` BlueZ JSON and actions via `bluetoothctl` (runtime BlueZ tools
   only; no BlueZ/D-Bus build dependency); intended to replace `blueman-applet`
-  (temporary migration fallback only); live physical-device pairing/notification tests and
-  release packaging still pending.
+  (temporary migration fallback only).
 
 ## v0.1.7 — 2026-12-21
 

@@ -6,8 +6,7 @@ Start with [../AGENTS.md](../AGENTS.md) for the working rules, commands and cave
   features, legacy scripts/config, what i3status-zig replaces and settled decisions.
 * [plan.md](plan.md) — goals, environment survey, decisions, architecture and risks.
 * [bluetooth-plan.md](bluetooth-plan.md) — design, UI mockups, architecture and acceptance
-  checklist for the native Bluetooth block/widget (implemented, unreleased; hardware
-  pairing/notification live check pending).
+  checklist for the native Bluetooth block/widget (implemented and released in v0.1.8).
 * [milestones.md](milestones.md) — roadmap M0–M12, deliverables and acceptance checks.
 * [protocols.md](protocols.md) — verified swaybar 1.12 i3bar protocol facts, click events,
   `min_width`/`align`, sway IPC and the gsimplecal anchoring recipe.
