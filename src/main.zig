@@ -9,6 +9,7 @@ const actions = @import("actions.zig");
 const sway = @import("sway.zig");
 const popup = @import("popup/manager.zig");
 const centered_mod = @import("centered/centered.zig");
+const bluetooth = @import("bluetooth.zig");
 
 pub const version = "0.1.7";
 
@@ -195,7 +196,7 @@ pub fn main(init: std.process.Init) !void {
 
     if (cli.calendar) {
         const req = actions.fallbackPopupRequest(io, gpa, env, &cfg, .calendar) orelse return;
-        var cal_popup = popup.Manager.init(io, gpa, env, &cfg);
+        var cal_popup = popup.Manager.init(io, gpa, env, &cfg, null);
         defer cal_popup.deinit();
         cal_popup.toggle(req);
         cal_popup.runUntilClosed();
@@ -210,10 +211,19 @@ pub fn main(init: std.process.Init) !void {
     std.posix.sigaction(std.posix.SIG.TERM, &act, null);
     std.posix.sigaction(std.posix.SIG.INT, &act, null);
 
+    var bt_service: ?*bluetooth.Service = null;
+    if (bluetooth.Service.hasBlock(&cfg)) {
+        bt_service = bluetooth.Service.create(io, gpa, &cfg) catch |err| blk: {
+            std.debug.print("i3status-zig: bluetooth service failed: {s}\n", .{@errorName(err)});
+            break :blk null;
+        };
+    }
+    defer if (bt_service) |svc| svc.destroy();
+
     const states = try blocks.initStates(gpa, &cfg);
     defer gpa.free(states);
 
-    var popups = popup.Manager.init(io, gpa, env, &cfg);
+    var popups = popup.Manager.init(io, gpa, env, &cfg, bt_service);
     defer popups.deinit();
 
     var centered = centered_mod.Manager.init(io, gpa, env, &cfg);
@@ -229,10 +239,11 @@ pub fn main(init: std.process.Init) !void {
 
     const start_ms = nowMs(io);
     for (states) |*state| {
-        state.refresh(io, gpa, env);
+        state.refresh(io, gpa, env, bt_service);
         state.next_due_ms = start_ms + state.interval_ms;
         if (state.cfg.centered) centered.update(state);
     }
+    var last_bt_rev: u64 = if (bt_service) |svc| svc.revision() else 0;
 
     var stdout_buffer: [8192]u8 = undefined;
     var file_writer = Io.File.stdout().writerStreaming(io, &stdout_buffer);
@@ -268,6 +279,7 @@ pub fn main(init: std.process.Init) !void {
         if (popups.maxPollTimeoutMs()) |cap| {
             if (timeout_ms > cap) timeout_ms = cap;
         }
+        if (bt_service != null and timeout_ms > 250) timeout_ms = 250;
 
         var fds: [4]std.posix.pollfd = undefined;
         var nfds: usize = 0;
@@ -363,11 +375,23 @@ pub fn main(init: std.process.Init) !void {
                 if (state.cfg.kind == .removable) state.next_due_ms = popup_now;
             }
         }
+        if (bt_service) |svc| {
+            if (svc.promptActive() and !popups.isKindActive(.bluetooth)) {
+                if (actions.fallbackPopupRequest(io, gpa, env, &cfg, .bluetooth)) |req| popups.open(req);
+            }
+            const rev = svc.revision();
+            if (rev != last_bt_rev) {
+                last_bt_rev = rev;
+                for (states) |*state| {
+                    if (state.cfg.kind == .bluetooth) state.next_due_ms = popup_now;
+                }
+            }
+        }
 
         now = nowMs(io);
         for (states) |*state| {
             if (now >= state.next_due_ms) {
-                state.refresh(io, gpa, env);
+                state.refresh(io, gpa, env, bt_service);
                 state.next_due_ms = now + state.interval_ms;
                 if (state.cfg.centered) {
                     centered.update(state);
@@ -417,4 +441,6 @@ test {
     _ = @import("widgets/battery.zig");
     _ = @import("widgets/wifi.zig");
     _ = @import("widgets/removable.zig");
+    _ = @import("bluetooth.zig");
+    _ = @import("widgets/bluetooth.zig");
 }

@@ -7,6 +7,7 @@ const Io = std.Io;
 const config = @import("config.zig");
 const protocol = @import("protocol.zig");
 const sway = @import("sway.zig");
+const bluetooth = @import("bluetooth.zig");
 
 pub const State = enum {
     idle,
@@ -105,10 +106,7 @@ pub const BlockState = struct {
         if (split and self.icon_len > 0) {
             const icon_text = std.mem.print(&self.icon_ft_buf, " {s} ", .{self.icon()}) catch self.icon();
             self.icon_ft_len = icon_text.len;
-            const value_text = std.mem.print(&self.value_ft_buf, "{s} ", .{self.value()}) catch self.value();
-            self.value_ft_len = value_text.len;
-
-            if (n.* + 2 > out.len) return;
+            if (n.* >= out.len) return;
             out[n.*] = .{
                 .name = self.name,
                 .instance = instance,
@@ -121,6 +119,10 @@ pub const BlockState = struct {
                 .separator_block_width = 0,
             };
             n.* += 1;
+            if (self.value_len == 0) return;
+            const value_text = std.mem.print(&self.value_ft_buf, "{s} ", .{self.value()}) catch self.value();
+            self.value_ft_len = value_text.len;
+            if (n.* >= out.len) return;
             out[n.*] = .{
                 .name = self.name,
                 .instance = instance,
@@ -134,10 +136,14 @@ pub const BlockState = struct {
             };
             n.* += 1;
         } else {
-            const text = if (self.icon_len > 0)
+            const text = if (self.icon_len > 0 and self.value_len > 0)
                 std.mem.print(&self.single_ft_buf, " {s} {s} ", .{ self.icon(), self.value() }) catch self.value()
+            else if (self.icon_len > 0)
+                std.mem.print(&self.single_ft_buf, " {s} ", .{self.icon()}) catch self.icon()
+            else if (self.value_len > 0)
+                std.mem.print(&self.single_ft_buf, " {s} ", .{self.value()}) catch self.value()
             else
-                std.mem.print(&self.single_ft_buf, " {s} ", .{self.value()}) catch self.value();
+                "";
             self.single_ft_len = text.len;
 
             if (n.* >= out.len) return;
@@ -156,7 +162,7 @@ pub const BlockState = struct {
         }
     }
 
-    pub fn refresh(self: *BlockState, io: Io, gpa: std.mem.Allocator, env: *const std.process.Environ.Map) void {
+    pub fn refresh(self: *BlockState, io: Io, gpa: std.mem.Allocator, env: *const std.process.Environ.Map, bt: ?*bluetooth.Service) void {
         switch (self.cfg.kind) {
             .cpu => self.refreshCpu(io, gpa),
             .memory => self.refreshMemory(io, gpa),
@@ -167,6 +173,7 @@ pub const BlockState = struct {
             .battery => self.refreshBattery(io, gpa),
             .disk => self.refreshDisk(io, gpa),
             .removable => self.refreshRemovable(io, gpa),
+            .bluetooth => self.refreshBluetooth(bt),
             .weather => self.refreshWeather(io, gpa),
         }
     }
@@ -350,6 +357,36 @@ pub const BlockState = struct {
         }
         self.hidden = false;
         self.setValueFmt("{d}", .{list.physical_count});
+        self.state = .idle;
+    }
+
+    fn refreshBluetooth(self: *BlockState, service: ?*bluetooth.Service) void {
+        const svc = service orelse {
+            self.hidden = true;
+            self.value_len = 0;
+            return;
+        };
+        const snap = svc.snapshotCopy();
+        if (!snap.has_adapter) {
+            self.hidden = true;
+            self.value_len = 0;
+            return;
+        }
+        self.hidden = false;
+        if (self.cfg.icon) |ic| {
+            if (ic.len > 0) self.setIcon(ic);
+        } else if (!snap.powered) {
+            self.setIcon(bluetooth.glyph_off);
+        } else if (snap.connected_count > 0) {
+            self.setIcon(bluetooth.glyph_connected);
+        } else {
+            self.setIcon(bluetooth.glyph_on);
+        }
+        if (snap.powered and snap.connected_count > 0) {
+            self.setValueFmt("{d}", .{snap.connected_count});
+        } else {
+            self.value_len = 0;
+        }
         self.state = .idle;
     }
 
@@ -1672,6 +1709,36 @@ test "natural-width mode: split=false and min_width=0 emits one unwidthed block"
     try std.testing.expectEqual(@as(usize, 1), n);
     try std.testing.expectEqual(@as(?u32, 0), out[0].min_width);
     try std.testing.expect(std.mem.find(u8, out[0].full_text, "0%") != null);
+}
+
+test "bluetooth icon-only block omits empty value and hidden emits nothing" {
+    const gpa = std.testing.allocator;
+    var arena_inst = std.heap.ArenaAllocator.init(gpa);
+    defer arena_inst.deinit();
+    const source: [:0]const u8 =
+        \\.{
+        \\    .blocks = .{
+        \\        .{ .kind = .bluetooth, .split = false, .min_width = 0 },
+        \\    },
+        \\}
+    ;
+    const cfg = try config.parseZon(gpa, arena_inst.allocator(), source);
+    var state = BlockState.init(&cfg.blocks[0]);
+    state.hidden = false;
+    state.setIcon(bluetooth.glyph_connected);
+    state.value_len = 0;
+    const theme: config.Theme = .{};
+    var out: [2]protocol.Block = undefined;
+    var n: usize = 0;
+    state.appendBlocks(&out, &n, &theme);
+    try std.testing.expectEqual(@as(usize, 1), n);
+    try std.testing.expectEqualStrings(" \u{f00b1} ", out[0].full_text);
+    try std.testing.expectEqual(@as(?u32, 0), out[0].min_width);
+
+    state.hidden = true;
+    n = 0;
+    state.appendBlocks(&out, &n, &theme);
+    try std.testing.expectEqual(@as(usize, 0), n);
 }
 
 test "TZif offset parsing from synthetic v2 file" {

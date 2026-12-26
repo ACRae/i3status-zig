@@ -17,8 +17,10 @@ const disk_widget = @import("../widgets/disk.zig");
 const battery_widget = @import("../widgets/battery.zig");
 const wifi_widget = @import("../widgets/wifi.zig");
 const removable_widget = @import("../widgets/removable.zig");
+const bluetooth_widget = @import("../widgets/bluetooth.zig");
+const bluetooth_service = @import("../bluetooth.zig");
 
-pub const Kind = enum { calendar, volume, disk, battery, wifi, removable };
+pub const Kind = enum { calendar, volume, disk, battery, wifi, removable, bluetooth };
 
 pub const Request = struct {
     kind: Kind,
@@ -35,6 +37,7 @@ pub fn widgetSize(kind: Kind, cfg: *const config.Config) struct { width: i32, he
         .battery => .{ .width = cfg.widgets.battery.width, .height = 0 },
         .wifi => .{ .width = cfg.widgets.wifi.width, .height = cfg.widgets.wifi.margin * 2 + cfg.widgets.wifi.row_height * 2 + @as(i32, @intCast(cfg.widgets.wifi.max_rows)) * cfg.widgets.wifi.row_height },
         .removable => .{ .width = cfg.widgets.removable.width, .height = 0 },
+        .bluetooth => .{ .width = cfg.widgets.bluetooth.width, .height = 0 },
     };
 }
 
@@ -45,6 +48,7 @@ const Widget = union(enum) {
     battery: battery_widget.Widget,
     wifi: wifi_widget.Widget,
     removable: removable_widget.Widget,
+    bluetooth: bluetooth_widget.Widget,
 };
 
 fn measureWidget(widget: *const Widget, cfg: *const config.Config) struct { width: i32, height: i32 } {
@@ -65,6 +69,10 @@ fn measureWidget(widget: *const Widget, cfg: *const config.Config) struct { widt
             break :blk .{ .width = s.width, .height = s.height };
         },
         .removable => |*w| blk: {
+            const s = w.size();
+            break :blk .{ .width = s.width, .height = s.height };
+        },
+        .bluetooth => |*w| blk: {
             const s = w.size();
             break :blk .{ .width = s.width, .height = s.height };
         },
@@ -98,6 +106,7 @@ pub const Manager = struct {
     gpa: std.mem.Allocator,
     env: *const std.process.Environ.Map,
     cfg: *const config.Config,
+    bluetooth: ?*bluetooth_service.Service = null,
 
     display: ?wayland.Display = null,
     active: bool = false,
@@ -124,8 +133,8 @@ pub const Manager = struct {
     cursor_shape: ?wayland.CursorShape = null,
     keyboard_focused: bool = false,
 
-    pub fn init(io: Io, gpa: std.mem.Allocator, env: *const std.process.Environ.Map, cfg: *const config.Config) Manager {
-        var m = Manager{ .io = io, .gpa = gpa, .env = env, .cfg = cfg };
+    pub fn init(io: Io, gpa: std.mem.Allocator, env: *const std.process.Environ.Map, cfg: *const config.Config, bt: ?*bluetooth_service.Service) Manager {
+        var m = Manager{ .io = io, .gpa = gpa, .env = env, .cfg = cfg, .bluetooth = bt };
         m.loadSwayBarInfo();
         return m;
     }
@@ -178,7 +187,7 @@ pub const Manager = struct {
         if (self.widget) |*w| {
             switch (w.*) {
                 .volume => |*v| return v.takeSoundDirty(),
-                .calendar, .disk, .battery, .wifi, .removable => {},
+                .calendar, .disk, .battery, .wifi, .removable, .bluetooth => {},
             }
         }
         return false;
@@ -188,10 +197,20 @@ pub const Manager = struct {
         if (self.widget) |*w| {
             switch (w.*) {
                 .removable => |*r| return r.takeRemovableDirty(),
-                .calendar, .volume, .disk, .battery, .wifi => {},
+                .calendar, .volume, .disk, .battery, .wifi, .bluetooth => {},
             }
         }
         return false;
+    }
+
+    pub fn open(self: *Manager, req: Request) void {
+        if (self.active and self.kind == req.kind) return;
+        if (self.active) self.closePopup();
+        self.openPopup(req) catch self.closePopup();
+    }
+
+    pub fn isKindActive(self: *const Manager, kind: Kind) bool {
+        return self.active and self.kind == kind;
     }
 
     pub fn toggle(self: *Manager, req: Request) void {
@@ -224,6 +243,7 @@ pub const Manager = struct {
             .battery => .{ .battery = battery_widget.Widget.init(self.io, self.gpa, &self.cfg.widgets.battery) },
             .wifi => .{ .wifi = wifi_widget.Widget.init(self.io, self.gpa, &self.cfg.widgets.wifi) },
             .removable => .{ .removable = removable_widget.Widget.init(self.io, self.gpa, &self.cfg.widgets.removable) },
+            .bluetooth => .{ .bluetooth = bluetooth_widget.Widget.init(self.io, self.gpa, &self.cfg.widgets.bluetooth, self.bluetooth) },
         };
         const size = measureWidget(&self.widget.?, self.cfg);
         self.width = size.width;
@@ -301,6 +321,7 @@ pub const Manager = struct {
             switch (w.*) {
                 .wifi => |*wifi| wifi.deinit(),
                 .removable => |*rem| rem.deinit(),
+                .bluetooth => |*bt| bt.deinit(),
                 else => {},
             }
         }
@@ -412,6 +433,7 @@ pub const Manager = struct {
                 .battery => |*bat| bat.render(&canvas, palette),
                 .wifi => |*wifi| wifi.render(&canvas, palette),
                 .removable => |*rem| rem.render(&canvas, palette),
+                .bluetooth => |*bt| bt.render(&canvas, palette),
             }
         }
 
@@ -445,6 +467,7 @@ pub const Manager = struct {
             .volume => |*vol| if (vol.isHoveringInteractive()) .pointer else .default,
             .wifi => |*wifi| if (wifi.isHoveringInteractive()) .pointer else .default,
             .removable => |*rem| if (rem.isHoveringInteractive()) .pointer else .default,
+            .bluetooth => |*bt| if (bt.isHoveringInteractive()) .pointer else .default,
             .disk, .battery => .default,
         };
     }
@@ -469,6 +492,7 @@ pub const Manager = struct {
                 .disk, .battery => {},
                 .wifi => |*wifi| changed = wifi.pointerPress(self.pointer_x, self.pointer_y),
                 .removable => |*rem| changed = rem.pointerPress(self.pointer_x, self.pointer_y),
+                .bluetooth => |*bt| changed = bt.pointerPress(self.pointer_x, self.pointer_y),
             }
         }
         self.updateCursorShape();
@@ -480,7 +504,7 @@ pub const Manager = struct {
         if (self.widget) |*w| {
             switch (w.*) {
                 .volume => |*vol| changed = vol.pointerRelease(self.pointer_x, self.pointer_y),
-                .calendar, .disk, .battery, .wifi, .removable => {},
+                .calendar, .disk, .battery, .wifi, .removable, .bluetooth => {},
             }
         }
         self.updateCursorShape();
@@ -496,6 +520,7 @@ pub const Manager = struct {
                 .disk, .battery => {},
                 .wifi => |*wifi| changed = wifi.pointerMotion(self.pointer_x, self.pointer_y),
                 .removable => |*rem| changed = rem.pointerMotion(self.pointer_x, self.pointer_y),
+                .bluetooth => |*bt| changed = bt.pointerMotion(self.pointer_x, self.pointer_y),
             }
         }
         self.updateCursorShape();
@@ -511,6 +536,7 @@ pub const Manager = struct {
                 .disk, .battery => {},
                 .wifi => |*wifi| changed = wifi.pointerLeave(),
                 .removable => |*rem| changed = rem.pointerLeave(),
+                .bluetooth => |*bt| changed = bt.pointerLeave(),
             }
         }
         self.cursor_shape = null;
@@ -589,6 +615,7 @@ pub const Manager = struct {
                     if (self.widget) |*w| {
                         switch (w.*) {
                             .removable => |*rem| changed = rem.pointerAxis(if (value < 0) -1 else 1),
+                            .bluetooth => |*bt| changed = bt.pointerAxis(if (value < 0) -1 else 1),
                             else => {},
                         }
                     }
@@ -616,6 +643,17 @@ pub const Manager = struct {
                                 var kbuf: [16]u8 = undefined;
                                 const text = d.keyText(key, &kbuf);
                                 const outcome = wifi.key(key, text);
+                                if (outcome.close) {
+                                    self.closePopup();
+                                } else if (outcome.changed) {
+                                    self.draw();
+                                }
+                                return;
+                            },
+                            .bluetooth => |*bt| {
+                                var kbuf: [16]u8 = undefined;
+                                const text = d.keyText(key, &kbuf);
+                                const outcome = bt.key(key, text);
                                 if (outcome.close) {
                                     self.closePopup();
                                 } else if (outcome.changed) {
@@ -663,7 +701,7 @@ pub const Manager = struct {
     }
 
     pub fn maxPollTimeoutMs(self: *const Manager) ?i32 {
-        if (self.active and (self.kind == .wifi or self.kind == .removable)) return 100;
+        if (self.active and (self.kind == .wifi or self.kind == .removable or self.kind == .bluetooth)) return 100;
         return null;
     }
 
@@ -679,6 +717,9 @@ pub const Manager = struct {
                     const changed = rem.tick(now_ms);
                     close_popup = rem.shouldClose();
                     if (changed and !close_popup) self.draw();
+                },
+                .bluetooth => |*bt| {
+                    if (bt.tick(now_ms)) self.draw();
                 },
                 else => {},
             }

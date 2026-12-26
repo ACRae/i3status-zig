@@ -13,6 +13,7 @@ pub const Kind = enum {
     battery,
     disk,
     removable,
+    bluetooth,
     weather,
 };
 
@@ -23,6 +24,7 @@ pub const WidgetKind = enum {
     battery,
     wifi,
     removable,
+    bluetooth,
 };
 
 pub const Action = union(enum) {
@@ -168,6 +170,19 @@ pub const RemovableConfig = struct {
     refresh_interval_ms: u32 = 1000,
 };
 
+pub const BluetoothConfig = struct {
+    width: i32 = 620,
+    row_height: i32 = 28,
+    line_height: i32 = 18,
+    margin: i32 = 10,
+    max_rows: u32 = 8,
+    status_height: i32 = 22,
+    button_width: i32 = 140,
+    refresh_interval_ms: u32 = 1000,
+    scan_duration_ms: u32 = 20000,
+    notifications: bool = true,
+};
+
 pub const WidgetsConfig = struct {
     /// Popup/centered background; null uses the sway bar background from
     /// GET_BAR_CONFIG, falling back to #1e1e2e.
@@ -181,6 +196,7 @@ pub const WidgetsConfig = struct {
     battery: BatteryConfig = .{},
     wifi: WifiConfig = .{},
     removable: RemovableConfig = .{},
+    bluetooth: BluetoothConfig = .{},
 };
 
 pub const Config = struct {
@@ -247,6 +263,7 @@ pub fn effectiveInterval(cfg: *const BlockConfig) u32 {
         .battery => 30000,
         .disk => 10000,
         .removable => 2000,
+        .bluetooth => 5000,
         .weather => 300000,
     };
 }
@@ -260,6 +277,7 @@ pub fn defaultIcon(kind: Kind) ?[]const u8 {
         .battery => "\u{f240}", // fa-battery-full (dynamic when cfg.icon is null)
         .disk => "\u{f0a0}", // fa-hdd-o
         .removable => "\u{f287}", // fa-usb
+        .bluetooth => "\u{f00af}", // bluetooth on (dynamic when cfg.icon is null)
         .weather => "\u{f0c2}", // fa-cloud
         .keyboard, .time => null,
     };
@@ -267,7 +285,7 @@ pub fn defaultIcon(kind: Kind) ?[]const u8 {
 
 pub fn defaultIconWidth(kind: Kind) u32 {
     return switch (kind) {
-        .cpu, .memory, .net, .battery, .disk, .removable, .weather => 28,
+        .cpu, .memory, .net, .battery, .disk, .removable, .bluetooth, .weather => 28,
         .sound => 46, // must fit the two-glyph muted icon (43px at 10.5 Pango)
         .keyboard, .time => 0,
     };
@@ -282,6 +300,7 @@ pub fn defaultValueWidth(kind: Kind) u32 {
         .battery => 56,
         .disk => 96,
         .removable => 56,
+        .bluetooth => 36,
         .weather => 96,
         .keyboard => 36,
         .time => 148, // fits " Sat 19/12 17:36 " (~143px)
@@ -468,6 +487,36 @@ test "popup config parses colors, calendar and volume layouts" {
     try std.testing.expectEqual(@as(i32, 20), cfg.widgets.volume.knob_width);
     try std.testing.expectEqual(@as(i32, 480), cfg.widgets.disk.width);
     try std.testing.expectEqual(@as(usize, 6), cfg.blocks.len);
+}
+
+test "bluetooth block and widget config defaults" {
+    const gpa = std.testing.allocator;
+    var arena_inst = std.heap.ArenaAllocator.init(gpa);
+    defer arena_inst.deinit();
+    const source: [:0]const u8 =
+        \\.{
+        \\    .blocks = .{
+        \\        .{ .kind = .bluetooth, .clicks = .{ .{ .button = 1, .action = .{ .widget = .bluetooth } } } },
+        \\    },
+        \\    .widgets = .{ .bluetooth = .{ .width = 600, .notifications = false, .scan_duration_ms = 15000 } },
+        \\}
+    ;
+    const cfg = try parseZon(gpa, arena_inst.allocator(), source);
+    try std.testing.expectEqual(Kind.bluetooth, cfg.blocks[0].kind);
+    try std.testing.expectEqual(Action{ .widget = .bluetooth }, cfg.blocks[0].clicks[0].action.?);
+    try std.testing.expectEqual(@as(u32, 5000), effectiveInterval(&cfg.blocks[0]));
+    try std.testing.expectEqualStrings("\u{f00af}", defaultIcon(.bluetooth).?);
+    try std.testing.expectEqual(@as(u32, 28), defaultIconWidth(.bluetooth));
+    try std.testing.expectEqual(@as(u32, 36), defaultValueWidth(.bluetooth));
+    try std.testing.expectEqual(@as(i32, 600), cfg.widgets.bluetooth.width);
+    try std.testing.expect(!cfg.widgets.bluetooth.notifications);
+    try std.testing.expectEqual(@as(u32, 15000), cfg.widgets.bluetooth.scan_duration_ms);
+
+    const defaults: BluetoothConfig = .{};
+    try std.testing.expectEqual(@as(i32, 620), defaults.width);
+    try std.testing.expectEqual(@as(i32, 140), defaults.button_width);
+    try std.testing.expectEqual(@as(u32, 20000), defaults.scan_duration_ms);
+    try std.testing.expect(defaults.notifications);
 }
 
 test "weather block config parses api, credentials, headers and locations" {

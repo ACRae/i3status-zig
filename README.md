@@ -33,8 +33,11 @@ command; v0.1.4 adds the removable-storage block and tree popup widget; v0.1.5 r
 popup with full mount paths and auto-closes it after ejecting the last device; v0.1.6 shows
 `iso9660`/`udf` mounts in the disk popup and gives each disk row a full-width usage bar;
 v0.1.7 hides the centered item in fullscreen and shows the hand cursor on it only when it has
-a left-click action. Planned next: native Bluetooth block/widget (not implemented yet) — see
-[doc/bluetooth-plan.md](doc/bluetooth-plan.md). See [CHANGELOG.md](CHANGELOG.md), [doc/plan.md](doc/plan.md),
+a left-click action. Unreleased: native Bluetooth block/widget (`.bluetooth`), intended to
+replace `blueman-applet`, including paired-device management, discoverable mode, a
+persistent pairing agent for widget- and device-initiated pairing, and connect/disconnect
+notifications matching Blueman — see [doc/bluetooth-plan.md](doc/bluetooth-plan.md). See
+[CHANGELOG.md](CHANGELOG.md), [doc/plan.md](doc/plan.md),
 [doc/milestones.md](doc/milestones.md), [doc/protocols.md](doc/protocols.md) and the
 [handover notes](doc/handover.md).
 
@@ -80,20 +83,24 @@ all-disks usage popup), `battery` (auto-scans `/sys/class/power_supply` for ever
 device and adds Bluetooth/BlueZ batteries from `upower -d` — mouse, keyboard, laptop, etc.;
 optional `.battery = "name"` pins one sysfs device; UPower entries also act as a fallback if a
 sysfs device transiently misses a scan; bar shows the worst/lowest device and left click lists
-all devices with name, level/percent and status), and
-`weather` (HTTP API configured with URL/credentials/headers/locations/JSON `value_path`;
-renders a placeholder until an API URL, value path and location are configured), and
-`removable` (USB/SD/MMC storage: hidden unless a physical removable device with media is
-attached, shows icon + physical device count; left click opens the mount/unmount popup).
+all devices with name, level/percent and status), `weather` (HTTP API configured with
+URL/credentials/headers/locations/JSON `value_path`; renders a placeholder until an API URL,
+value path and location are configured), `removable` (USB/SD/MMC storage: hidden
+unless a physical removable device with media is attached, shows icon + physical device count;
+left click opens the mount/unmount popup), and `bluetooth` (opt-in: hidden without an adapter;
+dynamic off/on/connected glyphs plus connected-device count; left click opens the native
+Bluetooth popup replacing `blueman-applet`).
 
 Data sources: `/proc/stat` and `/proc/meminfo` for cpu/memory, `wpctl` for sound, `nmcli` for
 net (`nmcli`/`wpctl` calls have timeouts and cached fallbacks), `/sys/class/power_supply` for
 battery (`capacity` or `capacity_level`), `df -P -B1` for disk and the disk popup (devices are
 deduplicated; bind mounts such as `/nix/store` are skipped), `lsblk` for removable-device
 detection with `udisksctl` for mount/unmount/power-off, `curl` for configured weather APIs,
-and direct sway IPC (`$SWAYSOCK`) for keyboard layout, input events, outputs/tree and
-commands. Native popup text is rendered at runtime with Pango/Cairo
-using the bar font (`JetBrainsMono Nerd Font 10.5`) and swaybar's font options (RGB subpixel
+`busctl --system --json=short` for BlueZ state and `bluetoothctl` for Bluetooth
+power/scan/pair/device actions (persistent `KeyboardDisplay` pairing agent and discovery
+child; `notify-send` for connect/disconnect notifications), and direct sway IPC (`$SWAYSOCK`)
+for keyboard layout, input events, outputs/tree and commands. Native popup text is rendered
+at runtime with Pango/Cairo using the bar font (`JetBrainsMono Nerd Font 10.5`) and swaybar's font options (RGB subpixel
 antialiasing, fractional glyph positions, single-paragraph layout).
 
 Fixed widths: icon and value are emitted as adjacent blocks with the same `name`/click
@@ -140,6 +147,7 @@ All fields are optional; missing fields use the defaults below.
         .battery = .{ .width = 480, .row_height = 28, .margin = 10 },
         .wifi = .{ .width = 392, .row_height = 24, .margin = 8, .max_rows = 8, .refresh_interval_ms = 1000, .rescan_interval_ms = 10000 },
         .removable = .{ .width = 560, .row_height = 28, .line_height = 18, .margin = 10, .max_rows = 8, .status_height = 22, .button_width = 84, .refresh_interval_ms = 1000 },
+        .bluetooth = .{ .width = 620, .row_height = 28, .line_height = 18, .margin = 10, .max_rows = 8, .status_height = 22, .button_width = 140, .refresh_interval_ms = 1000, .scan_duration_ms = 20000, .notifications = true },
     },
     .blocks = .{
         .{
@@ -175,6 +183,13 @@ All fields are optional; missing fields use the defaults below.
         // .{ .kind = .battery, .clicks = .{ .{ .button = 1, .action = .{ .widget = .battery } } } },
         // .{ .kind = .removable, .clicks = .{ .{ .button = 1, .action = .{ .widget = .removable } } } },
         // .{
+        //     .kind = .bluetooth,
+        //     .interval_ms = 5000,
+        //     .split = false,
+        //     .min_width = 0,
+        //     .clicks = .{ .{ .button = 1, .action = .{ .widget = .bluetooth } } },
+        // },
+        // .{
         //     .kind = .weather,
         //     .api_url = "https://api.example/weather?lat={lat}&lon={lon}&key={api_key}",
         //     .api_key = "YOUR_KEY",
@@ -199,9 +214,10 @@ geometry, `week_start = .monday` or `.sunday`), `volume` (`sink` — null uses t
 block's `sink` or `@DEFAULT_AUDIO_SINK@` — plus width, height, slim rail and knob geometry),
 `disk` (width, row_height, margin, bar_height, numbers_gap) for the all-disks usage popup, `battery` (width, row_height, margin, name_gap, value_gap) for the all-batteries popup,
 `wifi` (width, row_height, margin, max_rows, refresh_interval_ms, rescan_interval_ms,
-prompt, scanning_label) for the Wi-Fi widget, and `removable` (width, row_height, line_height,
+prompt, scanning_label) for the Wi-Fi widget, `removable` (width, row_height, line_height,
 margin, max_rows, status_height, button_width, refresh_interval_ms) for the removable-storage
-popup.
+popup, and `bluetooth` (width, row_height, line_height, margin, max_rows, status_height,
+button_width, refresh_interval_ms, scan_duration_ms, notifications) for the Bluetooth popup.
 
 Per-block fields: `kind`, `name`, `instance`, `interval_ms`, `icon`, `icon_width`,
 `value_width`, `min_width`, `text_align` (`.left`/`.center`/`.right`; emitted as the i3bar
@@ -217,15 +233,16 @@ Click actions: each click entry has `button` (X11 button number: 1 left, 2 middl
 4–7 wheel, 8/9 side/extra; `0` matches any button), and either `cmd` (run via `/bin/sh -c`
 with the geometry env vars below) or `action` (`.{ .widget = .volume }`,
 `.{ .widget = .calendar }`, `.{ .widget = .disk }`, `.{ .widget = .battery }`,
-`.{ .widget = .wifi }`, `.{ .widget = .removable }` or `.layout_next`). Custom `cmd` scripts work for any matching button
+`.{ .widget = .wifi }`, `.{ .widget = .removable }`, `.{ .widget = .bluetooth }` or `.layout_next`). Custom `cmd` scripts work for any matching button
 on normal and centered blocks. External commands are spawned detached and reaped off the
 output loop, and are single-instance per command string: while a command is still running,
 clicking its action again does nothing (implemented with an advisory `flock` lock in
 `$XDG_RUNTIME_DIR`). Closing the command releases the lock for the next click.
 Default mapping: net left-click opens the native Wi-Fi widget, time left-click opens the
 native calendar, sound left-click opens the native volume widget, sound right-click opens
-`pavucontrol`, and keyboard left-click switches layout. Disk, battery and removable-storage
-left-click actions open their native popups when those optional blocks are configured.
+`pavucontrol`, and keyboard left-click switches layout. Disk, battery, removable-storage and
+Bluetooth left-click actions open their native popups when those optional blocks are
+configured.
 
 ### Click environment variables
 
@@ -291,13 +308,55 @@ Successful connections keep the widget open showing `Connected to SSID`. There i
 row; `wifi-menu` remains available as an external `cmd` if wanted. Keyboard text uses the
 compositor's xkb keymap/layout via xkbcommon.
 
+### Bluetooth widget (`.{ .widget = .bluetooth }`)
+
+The opt-in `.bluetooth` block is hidden when no Bluetooth adapter exists; otherwise it shows
+dynamic glyphs for powered off/on/connected plus the connected-device count when non-zero.
+Left click opens the native popup anchored under the block. The popup replaces
+`blueman-applet` for daily use:
+
+- **Paired list:** connected devices first, then alphabetical; each row shows the device-type
+glyph (fixed Nerd Font codepoint mapped from BlueZ `Icon`), name, battery percentage when
+reported, `Connected`/`Disconnected`, and a `Connect`/`Disconnect` button; clicking a row opens
+details. Wheel scrolls long lists.
+- **Details:** glyph, name, `Icon` hint + MAC, status, paired/bonded/trusted/battery flags, and
+buttons for connect/disconnect, trust/untrust, and forget/remove with a confirmation view.
+- **Scan view:** unpaired discovered devices sorted by RSSI descending then name, with
+`-NN dBm`/`—` and `Pair`; scanning stops automatically after `scan_duration_ms` (20 s), `Stop`
+ends early, and `Back` stops discovery. Uses a persistent `bluetoothctl --timeout 30 scan on`
+child while active.
+- **Discoverable mode:** header toggle reflects `Adapter1.Discoverable` with active styling
+(BlueZ's `DiscoverableTimeout` still applies).
+- **Pairing:** native prompts for passkey confirmation, masked PIN/passkey input (digits via
+xkbcommon, Enter submits, Esc cancels), display PIN/passkey, accept-pairing and authorize-service
+confirmations. A daemon-lifetime `bluetoothctl --agent KeyboardDisplay` default agent handles
+both widget-initiated pairing and pairing initiated from another device; a prompt arriving
+while the popup is closed auto-opens the popup on the prompt view. Closing the popup cancels a
+pending pairing. Pairing has a 30 s timeout and the agent restarts if it exits.
+- **Notifications:** after the initial baseline, connect/disconnect transitions send transient
+`notify-send` notifications matching Blueman's format: summary is the device name, body is
+`Connected NN%` when `Battery1.Percentage` is reported (otherwise `Connected`), or
+`Disconnected`. Battery appearing shortly after connect replaces the same notification; set
+`.widgets.bluetooth.notifications = false` to disable.
+
+The daemon-lifetime service in `src/bluetooth.zig` owns snapshot polling (1 s), the persistent
+agent, the scan child, action queue and notifications; the popup (`src/widgets/bluetooth.zig`)
+is UI-only, so closing it never blocks on an in-flight action and the agent survives across
+popup opens. State is read via `busctl --system --json=short call org.bluez /
+org.freedesktop.DBus.ObjectManager GetManagedObjects`; actions use `bluetoothctl`; no
+libbluetooth/libdbus/BlueZ headers or build dependency is added. Requires the running BlueZ
+daemon, `busctl`, `bluetoothctl` and `notify-send` (libnotify). During migration,
+`blueman-applet` may remain as a fallback; stop/disable it once the Bluetooth popup passes
+standalone pairing/device tests.
+
 ### Hover feedback
 
 Hover highlighting is limited to interactive widgets/items: calendar prev/next buttons and
 title (click resets to today), volume rail + knob (click/drag), Wi-Fi network rows (click
-connects), and the single Mount/Unmount button on each removable-device header. Non-interactive
-areas do not highlight: calendar day cells, disk/battery/removable partition rows, and the
-Wi-Fi input/status line. The status bar blocks themselves cannot receive hover
+connects), paired-list rows and controls in the Bluetooth widget, and the single
+Mount/Unmount button on each removable-device header. Non-interactive
+areas do not highlight: calendar day cells, disk/battery/removable partition rows, scan rows
+in Bluetooth, and the Wi-Fi input/status line. The status bar blocks themselves cannot receive hover
 events — swaybar/i3bar only forwards click events, not pointer motion.
 
 Native surfaces also set their cursor explicitly with `wp_cursor_shape_manager_v1`: the
@@ -326,8 +385,8 @@ to the network list).
 * **Volume** (sound left-click): vertical slim rail with a rectangular handler/knob;
   click/drag sets the default PipeWire sink volume via `wpctl set-volume`, updates the bar
   immediately, and unmutes when dragged. Sound right-click still runs `pavucontrol`.
-* **Disk**, **battery**, **Wi-Fi** and **removable storage**: see the dedicated sections
-  above; each anchors under the clicked block and clamps to the focused output.
+* **Disk**, **battery**, **Wi-Fi**, **removable storage** and **Bluetooth**: see the dedicated
+  sections above; each anchors under the clicked block and clamps to the focused output.
 
 Popup placement is anchored under the clicked logical block (for split icon/value blocks such
 as sound, the whole block is used rather than just the clicked half) and clamped to the

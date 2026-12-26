@@ -260,6 +260,7 @@ pub fn dispatch(
                         .battery => .battery,
                         .wifi => .wifi,
                         .removable => .removable,
+                        .bluetooth => .bluetooth,
                     };
                     outcome.popup_request = makePopupRequest(io, gpa, env, cfg, popup_kind, centre);
                 },

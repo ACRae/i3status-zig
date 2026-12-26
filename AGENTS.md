@@ -38,22 +38,23 @@ The North Star:
 Non-goals for v1: an exact centre-of-bar clock (impossible from a status command — swaybar
 right-aligns the whole status line), general-purpose bar/tray features, tooltips/menus,
 non-Linux targets, X11/i3 support. Native Wayland popup widgets (calendar, volume, disk,
-battery, Wi-Fi) are implemented directly over layer-shell/wl_shm with hard-edged Cairo shapes
-and Pango/Cairo text; no GTK toolkit.
+battery, Wi-Fi, removable storage, Bluetooth) are implemented directly over layer-shell/wl_shm
+with hard-edged Cairo shapes and Pango/Cairo text; no GTK toolkit.
 
 ## Read first
 
 * `doc/handover.md` — what the previous i3status-rust setup did, the five gap requests, current
   scripts and what replaces them, settled decisions and implementation notes.
 * `doc/plan.md` — goals, environment survey, decisions, architecture, data flow.
-* `doc/milestones.md` — roadmap M0–M10, deliverables and acceptance checks. **Current state:
-  M0–M11 done; v0.1.7 released.**
+* `doc/milestones.md` — roadmap M0–M12, deliverables and acceptance checks. **Current state:
+  M0–M12 implemented; v0.1.7 released; Bluetooth widget unreleased in the working tree.**
 * `doc/protocols.md` — verified swaybar 1.12 i3bar protocol facts (header, streaming arrays,
   blocks, `min_width`/`align`, click events), sway IPC notes, native popup widget notes.
 * `doc/zig-0.17.md` — verified Zig 0.17 patterns, traps, build conventions, references
   (shared with the zingthingtray project; verified on the same machine).
-* `doc/bluetooth-plan.md` — handover plan for the planned Bluetooth block/widget (not
-  implemented as of v0.1.7).
+* `doc/bluetooth-plan.md` — Bluetooth widget design, implementation notes, UI mockups,
+  service/agent architecture and acceptance checklist (implemented, unreleased; hardware
+  pairing/notification live check pending).
 
 ## Repository layout
 
@@ -61,7 +62,8 @@ and Pango/Cairo text; no GTK toolkit.
 src/main.zig        entry point: CLI, config load, signals, event loop, stdin click pump
 src/config.zig      ZON config parsing: defaults, theme/icons, widgets layouts, validation
 src/protocol.zig    i3bar header/array framing, block JSON, click-event parsing
-src/blocks.zig      cpu, memory, net, sound, keyboard layout, time, battery, disk, removable, weather
+src/blocks.zig      cpu, memory, net, sound, keyboard layout, time, battery, disk, removable, bluetooth, weather
+src/bluetooth.zig   Bluetooth backend/service: BlueZ snapshot, persistent agent, scan child, actions, notifications
 src/sway.zig        direct sway IPC client (SWAYSOCK): inputs, subscribe input, outputs/tree, commands
 src/actions.zig     click dispatch: I3S_* env commands, layout switch, widget requests
 src/popup/          popup host + shared UI/rendering/input infrastructure
@@ -77,6 +79,7 @@ src/widgets/        native widget modules
   battery.zig       battery list widget (sysfs + UPower BlueZ batteries)
   removable.zig     removable storage widget (lsblk detection, tree list with full mount paths, one device Mount/Unmount + power-off)
   wifi.zig          Wi-Fi list widget (nmcli auto-refresh, filter, password input)
+  bluetooth.zig     Bluetooth popup widget (paired list/details, scan, pairing prompts, forget confirmation)
 src/centered/       unique top-center layer-shell bar item (`.centered = true`)
 build.zig(+.zon)    build; `zig build test` runs unit tests
 flake.nix           package (zigStdenv + zig.hook, ReleaseSafe) and dev shell
@@ -202,7 +205,9 @@ Full details and snippets: `doc/zig-0.17.md`. Highlights:
   (`.layout_next`), time (format `%a %d/%m %R`, 5 s, `.centered = true`, click
   `.widget = .calendar`). Legacy helper scripts/configs (`i3status-rs-proxy`, `sway-kb-label`,
   `calendar`, `wifi-menu`, i3status-rust/gsimplecal configs) remain on disk unreferenced.
-  Optional removable-storage detection uses `lsblk` + `udisksctl` (udisks2).
+  `lsblk` + `udisksctl` (udisks2) for optional removable-storage detection;
+  `busctl` BlueZ JSON + `bluetoothctl` (persistent KeyboardDisplay agent, scan child, actions)
+  + `notify-send` for the optional Bluetooth block/widget replacing `blueman-applet`.
 
 ## Working conventions
 
@@ -250,11 +255,19 @@ mounted `iso9660`/`udf` filesystems in the disk popup and uses two-line full-wid
 v0.1.7 hides the centered item in fullscreen (bottom layer like swaybar) and shows the hand
 cursor over it only when it has a left-click action.
 
-Next planned feature (not implemented): native Bluetooth block/widget (`.bluetooth`). The
-approved design, UI views, backend (`busctl` BlueZ JSON + `bluetoothctl`, no BlueZ/D-Bus build
-dependency), glyph mapping, pairing-agent flow, reverted-prototype pitfalls, and acceptance
-checklist are in `doc/bluetooth-plan.md`. `src/widgets/bluetooth.zig` does not exist yet; the
-working tree is clean at v0.1.7. Keep v1 small: add new widgets/dependencies only after a real
-daily-use gap, and update `doc/plan.md` + `doc/milestones.md` first. Release checkpoints run
-`zig build`, `zig build test --summary all`, `zig fmt --check`, the probe test, and
-`nix build .` (release/tag only).
+**Unreleased (working tree):** native Bluetooth block/widget (`.bluetooth`, M12)
+implemented. `src/bluetooth.zig` is the daemon-lifetime service (BlueZ snapshot parsing via
+`busctl`, persistent `bluetoothctl --agent KeyboardDisplay` default agent for widget- and
+device-initiated pairing with auto-open prompt popup, persistent scan child, action queue,
+transient `notify-send` connect/disconnect notifications matching Blueman including battery
+percentage); `src/widgets/bluetooth.zig` is the UI-only popup (paired list/details, scan,
+pairing prompts, forget confirmation, discoverable toggle). Intended to replace
+`blueman-applet`; Blueman may stay as a temporary migration fallback until standalone physical
+pairing/device live tests pass. Verified live so far: bar block, popup paired/detail/scan
+views, discoverable toggle, scan start/stop, service/agent lifecycle; physical-device pair,
+connect/disconnect notification and Bluetooth battery tests remain before removing Blueman.
+Release/version sync (still 0.1.7 in `build.zig.zon`, `flake.nix`, `src/main.zig`), NixOS
+module/config update and disabling `blueman-applet` happen at the release checkpoint. Keep v1
+small: add new widgets/dependencies only after a real daily-use gap, and update `doc/plan.md`
++ `doc/milestones.md` first. Release checkpoints run `zig build`, `zig build test --summary
+all`, `zig fmt --check`, the probe test, and `nix build .` (release/tag only).
