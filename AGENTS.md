@@ -52,6 +52,8 @@ and Pango/Cairo text; no GTK toolkit.
   blocks, `min_width`/`align`, click events), sway IPC notes, native popup widget notes.
 * `doc/zig-0.17.md` — verified Zig 0.17 patterns, traps, build conventions, references
   (shared with the zingthingtray project; verified on the same machine).
+* `doc/bluetooth-plan.md` — handover plan for the planned Bluetooth block/widget (not
+  implemented as of v0.1.7).
 
 ## Repository layout
 
@@ -248,7 +250,11 @@ mounted `iso9660`/`udf` filesystems in the disk popup and uses two-line full-wid
 v0.1.7 hides the centered item in fullscreen (bottom layer like swaybar) and shows the hand
 cursor over it only when it has a left-click action.
 
-No active feature milestone. Keep v1 small: add new widgets/dependencies only after a real
+Next planned feature (not implemented): native Bluetooth block/widget (`.bluetooth`). The
+approved design, UI views, backend (`busctl` BlueZ JSON + `bluetoothctl`, no BlueZ/D-Bus build
+dependency), glyph mapping, pairing-agent flow, reverted-prototype pitfalls, and acceptance
+checklist are in `doc/bluetooth-plan.md`. `src/widgets/bluetooth.zig` does not exist yet; the
+working tree is clean at v0.1.7. Keep v1 small: add new widgets/dependencies only after a real
 daily-use gap, and update `doc/plan.md` + `doc/milestones.md` first. Release checkpoints run
 `zig build`, `zig build test --summary all`, `zig fmt --check`, the probe test, and
 `nix build .` (release/tag only).

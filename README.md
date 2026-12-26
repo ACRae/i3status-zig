@@ -33,7 +33,8 @@ command; v0.1.4 adds the removable-storage block and tree popup widget; v0.1.5 r
 popup with full mount paths and auto-closes it after ejecting the last device; v0.1.6 shows
 `iso9660`/`udf` mounts in the disk popup and gives each disk row a full-width usage bar;
 v0.1.7 hides the centered item in fullscreen and shows the hand cursor on it only when it has
-a left-click action. See [CHANGELOG.md](CHANGELOG.md), [doc/plan.md](doc/plan.md),
+a left-click action. Planned next: native Bluetooth block/widget (not implemented yet) — see
+[doc/bluetooth-plan.md](doc/bluetooth-plan.md). See [CHANGELOG.md](CHANGELOG.md), [doc/plan.md](doc/plan.md),
 [doc/milestones.md](doc/milestones.md), [doc/protocols.md](doc/protocols.md) and the
 [handover notes](doc/handover.md).
 

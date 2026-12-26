@@ -22,6 +22,7 @@ day-to-day loop.
 | M7 | Centered bar item | `.centered = true` allowed on at most one block; rendered at exact horizontal output centre via top-anchored layer-shell surface; clicks/popups work | **done** (live tested) |
 | M8 | Configurable presentation | `.widgets` colors/background, calendar layout + week start, volume sink + geometry; bar colors/metrics read from sway bar config; thresholds centralized | **done** (live tested) |
 | M9 | Battery, disk popup, configurable weather | Battery auto-scan all `type=Battery` devices + worst summary + all-batteries popup with capacity_level fallback; disk block + all-disks usage popup; weather HTTP configured via API/credentials/headers/locations/value_path | **done** (live tested) |
+| M12 | Bluetooth widget | Planned native `.bluetooth` block + popup: glyph states/count, paired list, details, scan, native pairing prompts; see `doc/bluetooth-plan.md` | planned (not implemented) |
 | M11 | Removable storage widget | `.removable` block (hidden when no USB/SD/MMC media), icon + physical-device count; native popup tree grouped by device with one Mount/Unmount button per physical device; mounts all partitions, unmounts all partitions then powers off parent, reports errors; live-tested with SD card (2 partitions) | **done** (live tested) |
 | M10 | Wi-Fi widget | Native auto-refreshing Wi-Fi list anchored under net block; type-to-filter, inline masked password, async nmcli, xkbcommon keyboard input | **done** (live tested) |
 
@@ -195,6 +196,12 @@ Deliverables implemented and live-tested:
   hover/cursor only on the device button.
 * Live-tested with a 2-partition SD card (`sdd1` iso9660, `sdd2` vfat): one bar entry,
   tree popup, mount-all mounts both, unmount-all unmounts both and powers off `/dev/sdd`.
+
+## M12 — Bluetooth widget (planned)
+
+Not implemented as of v0.1.7. Full design, environment notes, UI mockups, backend approach
+(`busctl` + `bluetoothctl`), pairing agent flow, pitfalls from the reverted prototype, and
+acceptance checklist are in `doc/bluetooth-plan.md`.
 
 ## M5 — Polish, packaging, release (done)
 

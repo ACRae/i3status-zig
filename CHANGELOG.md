@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — planned Bluetooth widget (not implemented)
+
+See [doc/bluetooth-plan.md](doc/bluetooth-plan.md) for the full handover plan. The planned
+feature is an opt-in `.bluetooth` block and popup widget:
+
+- bar glyph states (off/on/connected) plus connected count, hidden without an adapter;
+- paired-device list sorted connected-first with fixed Nerd Font glyphs mapped from BlueZ
+  `Icon` hints, battery percentages, Connect/Disconnect buttons and a details view with
+  Trust/Untrust and Forget/Remove confirmation;
+- discovery/scan view with RSSI and 20 s auto-stop/Stop, plus native pairing prompt views
+  (confirmation, masked PIN/passkey input via xkbcommon, display-code, cancel/timeout);
+- state read with `busctl` BlueZ JSON and actions via `bluetoothctl` (runtime BlueZ tools
+  only; no BlueZ/D-Bus build dependency); Blueman remains as fallback.
+
 ## v0.1.7 — 2026-12-21
 
 - Move the centered bar item to the same bottom layer-shell layer as swaybar, so sway hides
